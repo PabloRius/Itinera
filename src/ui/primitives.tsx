@@ -36,12 +36,15 @@ export function Button({
   kind = 'primary',
   disabled,
   busy,
+  onDark,
 }: {
   label: string;
   onPress: () => void;
   kind?: 'primary' | 'quiet' | 'danger';
   disabled?: boolean;
   busy?: boolean;
+  /** Sobre fondo oscuro (visor de fotos): botones claros. */
+  onDark?: boolean;
 }) {
   const fg = kind === 'primary' ? color.surface : kind === 'danger' ? color.danger : color.ink;
   return (
@@ -53,6 +56,7 @@ export function Button({
         styles.button,
         kind === 'primary' && styles.buttonPrimary,
         kind !== 'primary' && styles.buttonQuiet,
+        onDark && (kind === 'primary' ? { backgroundColor: color.accent } : { backgroundColor: color.surface, borderColor: color.surface }),
         isActive(state) && { opacity: 0.85 },
         (disabled || busy) && { opacity: 0.5 },
       ]}>

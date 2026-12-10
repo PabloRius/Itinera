@@ -44,7 +44,7 @@ Docs: https://docs.expo.dev/eas/index.md
 
 - Interfaz en **español**, pensada para una usuaria no técnica: letra grande, frases cortas, sin jerga.
 - Fotos: la **importación masiva** (carpeta/fototeca) solo guarda metadatos (fecha, lat/lon, país), nunca la imagen. Las pocas fotos que la usuaria añade a un **viaje manual** se guardan reducidas (lado máx. 1600 px, WebP/JPEG) en el bucket privado `photos` de Supabase Storage, bajo `<user_id>/...`. No ampliar esto a la importación masiva sin decidirlo explícitamente.
-- Servicios externos sin clave: teselas OpenFreeMap, Nominatim (buscar sitios / nombre del viaje, máx. 1 petición/s, solo al pulsar) y Overpass («¿Qué nos falta aquí?», solo al pulsar; con servidores de reserva en `OVERPASS_ENDPOINTS`). Cualquier host nuevo hay que añadirlo a la CSP de `vercel.json`.
+- Servicios externos sin clave: teselas OpenFreeMap y Nominatim (buscar sitios / nombre del viaje o de un grupo de fotos, máx. 1 petición/s, solo al pulsar). Cualquier host nuevo hay que añadirlo a la CSP de `vercel.json`.
 - Lógica pura en `src/lib/trips` y `src/lib/geo`, con tests en `src/lib/__tests__` (`npm test`).
 - Cambios de base de datos: nueva migración en `supabase/migrations/` con RLS, y ampliar los tests de `supabase/tests/` (`run.sh` ejecuta todas las migraciones y tests).
 - El mapa (`src/components/travel-map.tsx`) es un componente DOM (`'use dom'`): sus props deben ser serializables.

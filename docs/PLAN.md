@@ -6,9 +6,14 @@ Cientos de miles de fotos de décadas de viajes, sin orden. La app:
 
 1. Crea un **viaje con un par de fotos** (lo habitual) o **agrupa en viajes** miles de fotos
    importadas, a partir de fecha + GPS.
-2. Dibuja un **mapa de calor** de dónde se han hecho las fotos, con detalle de calle al acercarse.
-3. Propone **lo que falta por ver** a dos escalas: países vecinos de los visitados y, dentro de
-   una zona («hemos ido al Delta del Ebro varias veces»), los rincones conocidos lejos de las fotos.
+2. Dibuja un **mapa de calor** de dónde se han hecho las fotos, con detalle de calle al acercarse,
+   y cada foto como un **punto** que se toca para verla. Al alejar, los puntos cercanos se
+   **agrupan** (círculo con el número); al tocar un grupo salen las fotos de ese sitio. Así se ve
+   a simple vista qué zonas de un sitio conocido («el Delta del Ebro») quedan sin fotos.
+3. Muestra los **países visitados** y los vecinos aún sin pisar.
+
+Fechas y lugares salen de los metadatos de cada foto, pero **todo se puede poner a mano**: las
+fechas del viaje, la fecha de una foto y su lugar (tocando el mapa o buscando el sitio).
 
 Usuaria principal: una persona no técnica. Prioridades: letra grande, pocas pantallas,
 cero configuración por su parte, nada de jerga.
@@ -49,7 +54,7 @@ La lectura de metadatos se hace en el navegador (`exifr`) o en el teléfono
               funciones: heat_points, heat_in_box, photo_points, visited_countries
 
   Mapa base: teselas vectoriales OpenFreeMap (OpenStreetMap) + Natural Earth incluido
-  Buscar sitios / nombre del viaje: Nominatim · Rincones sin ver: Overpass API
+  Buscar sitios / nombre del viaje / nombre de un grupo de fotos: Nominatim
 ```
 
 - **Mapa**: MapLibre GL como *componente DOM* de Expo (`'use dom'`): el mismo código pinta
@@ -68,12 +73,14 @@ La lectura de metadatos se hace en el navegador (`exifr`) o en el teléfono
   uno manual se descarta.
 - **Sugerencias por país**: países no visitados que comparten frontera con visitados,
   ordenados por cuántos vecinos conocidos tienen.
-- **«¿Qué nos falta aquí?»** (`src/lib/geo/explore.ts`): con el mapa acercado (zoom ≥ 8), un
-  botón pide a **Overpass** los sitios con nombre de la zona visible (miradores, faros,
-  playas, cabos, cascadas, espacios naturales, castillos, pueblos…). Se quedan los que están
-  a más de *max(0,7 km, diagonal/25)* (tope 15 km) de cualquier foto, y se ordenan por:
-  tiene Wikipedia/Wikidata, interés de la categoría y lejanía. Se muestran numerados en el
-  mapa y en una lista con enlace a Wikipedia. La ficha de un viaje lleva directamente ahí.
+- **Puntos de fotos**: las fotos guardadas con lugar son una fuente GeoJSON con `cluster` de
+  MapLibre (radio 46 px, se separan del todo a zoom 16). Tocar un punto abre la foto; tocar un
+  grupo pide sus fotos (`photosByIds`, hasta 300) y las enseña en un panel con el nombre del
+  sitio (Nominatim, una petición por toque) y un botón para acercar el mapa hasta separarlas.
+  El calor se aclara al acercarse para que manden los puntos.
+- **Fechas a mano** (`src/lib/trips/dates.ts`): un viaje con `manual_dates = true` conserva sus
+  fechas aunque se añadan o cambien fotos; «Usar las fechas de las fotos» lo deshace. Cambiar
+  el día de una foto conserva su hora. Las fotos sin fecha toman la del viaje.
 
 ## Seguridad
 
@@ -88,7 +95,7 @@ La lectura de metadatos se hace en el navegador (`exifr`) o en el teléfono
 | Claves | En la app solo la clave **publishable**. La secreta (service role) no se usa en el cliente. |
 | Cabeceras web | CSP, HSTS, `frame-ancestors 'none'`, `nosniff`, `Permissions-Policy` (en `vercel.json`). |
 | Fotos | Bucket **privado**; políticas de Storage por carpeta `<user_id>/`; `CHECK` en la tabla; URL firmadas de 1 h; 3 MB máx., solo WebP/JPEG. Probado en `supabase/tests/20_trip_photos.sql`. |
-| Privacidad | Importación masiva: solo metadatos. El nombre de archivo no se guarda (solo un hash para deduplicar). Nominatim y Overpass reciben solo el texto buscado o el recuadro del mapa, nunca datos de la cuenta. |
+| Privacidad | Importación masiva: solo metadatos. El nombre de archivo no se guarda (solo un hash para deduplicar). Nominatim recibe solo el texto buscado o unas coordenadas, nunca datos de la cuenta. |
 
 ### Pendiente antes de abrirlo a más gente
 
@@ -108,7 +115,6 @@ La lectura de metadatos se hace en el navegador (`exifr`) o en el teléfono
 | Correo de acceso | **Resend** o **Brevo** | Ver abajo. |
 | Mapa | Natural Earth (incluido) + **OpenFreeMap** | Dominio público / gratis sin clave ni límite publicado. Atribución a OpenStreetMap obligatoria (se muestra). |
 | Buscar sitios | **Nominatim** (OSM) | Gratis; máx. 1 petición/s y sin autocompletar (la app solo busca al pulsar). |
-| Rincones sin ver | **Overpass API** | Gratis; uso razonable. Solo se consulta al pulsar el botón. El servidor principal se satura a menudo (502/504): si falla, la app prueba `overpass.private.coffee` y `overpass.kumi.systems`. |
 | Fotos reducidas | Supabase Storage | 1 GB gratis (~6.000 fotos a 150 KB). |
 | Móvil | Expo Go → EAS | Gratis mientras se prueba; para la App Store, cuenta de Apple Developer (99 $/año). |
 
@@ -141,7 +147,13 @@ Gmail; en web es directo, en Expo Go requiere algo más de configuración de red
 - [x] Crear un viaje con un par de fotos; ubicar las que no tienen GPS (mapa o buscador)
 - [x] Fotos reducidas en almacenamiento privado; portada y fotos en la ficha del viaje
 - [x] Mapa detallado (OpenFreeMap) con el calor foto a foto al acercarse
-- [x] «¿Qué nos falta aquí?»: rincones conocidos de una zona lejos de vuestras fotos
+- ~~«¿Qué nos falta aquí?» con sugerencias de OpenStreetMap (Overpass)~~: retirado tras el
+  feedback; de momento basta con ver el mapa de calor y los puntos.
+
+**Tercera iteración**
+- [x] Puntos de fotos que se agrupan al alejar; tocar un punto o un grupo enseña sus fotos
+- [x] Visor de fotos con flechas, compartido entre el mapa y la ficha del viaje
+- [x] Fechas a mano para viajes y fotos (por defecto, las de los metadatos)
 
 **Siguiente, tras el primer feedback**
 - Editar viajes: renombrar, unir dos, partir uno, descartar (escapadas de un día, etc.)

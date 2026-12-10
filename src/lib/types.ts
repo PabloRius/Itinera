@@ -24,6 +24,8 @@ export type Trip = {
   countries: string[];
   /** Creado a mano con unas pocas fotos (no por la agrupación automática). */
   manual: boolean;
+  /** Fechas puestas a mano: no se recalculan a partir de las fotos. */
+  manualDates?: boolean;
   /** Miniatura de portada (URL temporal firmada), solo en viajes manuales. */
   coverUrl?: string | null;
 };
@@ -49,6 +51,8 @@ export type NewPhoto = {
   key: string;
   sourceKey: string;
   takenAt: number;
+  /** false si la foto no traía fecha y se ha supuesto (se puede cambiar a mano). */
+  dateKnown: boolean;
   lat: number | null;
   lon: number | null;
   country: string | null;
@@ -57,6 +61,9 @@ export type NewPhoto = {
   /** Nombre del archivo, solo para mostrarlo mientras se edita (no se guarda). */
   name: string;
 };
+
+/** Foto con lugar para pintar como punto en el mapa (serializable para el componente DOM). */
+export type MapPhoto = { id: string; lat: number; lon: number };
 
 export type BBox = { west: number; south: number; east: number; north: number };
 

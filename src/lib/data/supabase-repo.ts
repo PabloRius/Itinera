@@ -3,9 +3,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { hashKey } from '@/lib/import/parse';
 import { readImageBytes } from '@/lib/media/bytes';
 import { buildTrips, dropOverlapping, summarizeTrip, tripTitle } from '@/lib/trips/build';
-import type { BBox, HeatPoint, NewPhoto, PhotoMeta, Trip, TripPhoto } from '@/lib/types';
+import type { BBox, HeatPoint, MapPhoto, NewPhoto, PhotoMeta, Trip, TripPhoto } from '@/lib/types';
 
-import type { LibraryRepo, LibrarySnapshot } from './repo';
+import type { LibraryRepo, LibrarySnapshot, TripDates } from './repo';
 
 const UPLOAD_BATCH = 1000;
 const POINTS_PAGE = 20000;
@@ -24,6 +24,7 @@ type TripRow = {
   center_lon: number;
   countries: string[];
   manual: boolean;
+  manual_dates: boolean;
 };
 
 type PhotoRow = {
@@ -96,6 +97,7 @@ export class SupabaseRepo implements LibraryRepo {
           centerLon: t.center_lon,
           countries: t.countries,
           manual: t.manual,
+          manualDates: t.manual_dates,
           coverUrl: signed.get(coverPath.get(t.id) ?? '') ?? null,
         }),
       ),
@@ -206,14 +208,15 @@ export class SupabaseRepo implements LibraryRepo {
 
   // ── Viajes manuales ──
 
-  async createTrip(title: string, photos: NewPhoto[], onProgress?: (done: number) => void) {
+  async createTrip(title: string, photos: NewPhoto[], onProgress?: (done: number) => void, dates?: TripDates | null) {
     const id = `m${hashKey(`${Date.now()}|${Math.random()}`).slice(0, 14)}`;
     const s = summarizeTrip(photos);
     const { error } = await this.db.from('trips').insert({
       id,
       title: title.trim() || tripTitle(s.countries),
-      start_at: new Date(s.startAt).toISOString(),
-      end_at: new Date(s.endAt).toISOString(),
+      start_at: new Date(dates?.startAt ?? s.startAt).toISOString(),
+      end_at: new Date(dates?.endAt ?? s.endAt).toISOString(),
+      manual_dates: dates != null,
       photo_count: 0,
       geo_photo_count: 0,
       center_lat: s.centerLat,
@@ -282,18 +285,22 @@ export class SupabaseRepo implements LibraryRepo {
     }
   }
 
-  /** Recalcula fechas, centro y países de un viaje manual a partir de sus fotos. */
+  /** Recalcula fechas (si no son a mano), centro y países de un viaje manual a partir de sus fotos. */
   private async refreshTrip(tripId: string) {
-    const { data, error } = await this.db.from('photos').select('taken_at, lat, lon, country').eq('trip_id', tripId);
+    const [{ data, error }, trip] = await Promise.all([
+      this.db.from('photos').select('taken_at, lat, lon, country').eq('trip_id', tripId),
+      this.db.from('trips').select('manual_dates').eq('id', tripId).maybeSingle(),
+    ]);
     if (error) throw error;
+    if (trip.error) throw trip.error;
     const photos = (data ?? []).map((r) => ({ takenAt: Date.parse(r.taken_at), lat: r.lat, lon: r.lon, country: r.country }));
     if (photos.length === 0) return;
     const s = summarizeTrip(photos);
+    const dates = trip.data?.manual_dates ? {} : { start_at: new Date(s.startAt).toISOString(), end_at: new Date(s.endAt).toISOString() };
     const up = await this.db
       .from('trips')
       .update({
-        start_at: new Date(s.startAt).toISOString(),
-        end_at: new Date(s.endAt).toISOString(),
+        ...dates,
         photo_count: s.photoCount,
         geo_photo_count: s.geoPhotoCount,
         center_lat: s.centerLat,
@@ -312,17 +319,7 @@ export class SupabaseRepo implements LibraryRepo {
       .eq('trip_id', tripId)
       .order('taken_at');
     if (error) throw error;
-    const rows = data as PhotoRow[];
-    const signed = await this.sign(rows.flatMap((r) => (r.storage_path ? [r.storage_path] : [])));
-    return rows.map((r) => ({
-      id: String(r.id),
-      tripId: r.trip_id,
-      takenAt: Date.parse(r.taken_at),
-      lat: r.lat,
-      lon: r.lon,
-      country: r.country,
-      url: r.storage_path ? (signed.get(r.storage_path) ?? null) : null,
-    }));
+    return this.withUrls(data as PhotoRow[]);
   }
 
   async setPhotoLocation(photoId: string, loc: { lat: number; lon: number; country: string | null } | null) {
@@ -351,6 +348,72 @@ export class SupabaseRepo implements LibraryRepo {
   async renameTrip(tripId: string, title: string) {
     const { error } = await this.db.from('trips').update({ title: title.trim(), edited: true }).eq('id', tripId);
     if (error) throw error;
+  }
+
+  async setTripDates(tripId: string, dates: TripDates | null) {
+    const { error } = await this.db
+      .from('trips')
+      .update(
+        dates
+          ? { start_at: new Date(dates.startAt).toISOString(), end_at: new Date(dates.endAt).toISOString(), manual_dates: true, edited: true }
+          : { manual_dates: false },
+      )
+      .eq('id', tripId);
+    if (error) throw error;
+    if (!dates) await this.refreshTrip(tripId);
+  }
+
+  async setPhotoDate(photoId: string, takenAt: number) {
+    const { data, error } = await this.db
+      .from('photos')
+      .update({ taken_at: new Date(takenAt).toISOString() })
+      .eq('id', Number(photoId))
+      .select('trip_id')
+      .single();
+    if (error) throw error;
+    if (data?.trip_id) await this.refreshTrip(data.trip_id);
+  }
+
+  async mapPhotos(): Promise<MapPhoto[]> {
+    const out: MapPhoto[] = [];
+    const PAGE = 1000; // tope de filas por petición de PostgREST
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await this.db
+        .from('photos')
+        .select('id, lat, lon')
+        .not('trip_id', 'is', null)
+        .not('lat', 'is', null)
+        .order('id')
+        .range(from, from + PAGE - 1);
+      if (error) throw error;
+      for (const r of data ?? []) out.push({ id: String(r.id), lat: r.lat as number, lon: r.lon as number });
+      if (!data || data.length < PAGE) break;
+    }
+    return out;
+  }
+
+  async photosByIds(ids: string[]): Promise<TripPhoto[]> {
+    if (ids.length === 0) return [];
+    const { data, error } = await this.db
+      .from('photos')
+      .select('id, trip_id, taken_at, lat, lon, country, storage_path')
+      .in('id', ids.map(Number))
+      .order('taken_at');
+    if (error) throw error;
+    return this.withUrls(data as PhotoRow[]);
+  }
+
+  private async withUrls(rows: PhotoRow[]): Promise<TripPhoto[]> {
+    const signed = await this.sign(rows.flatMap((r) => (r.storage_path ? [r.storage_path] : [])));
+    return rows.map((r) => ({
+      id: String(r.id),
+      tripId: r.trip_id,
+      takenAt: Date.parse(r.taken_at),
+      lat: r.lat,
+      lon: r.lon,
+      country: r.country,
+      url: r.storage_path ? (signed.get(r.storage_path) ?? null) : null,
+    }));
   }
 
   async deleteTrip(tripId: string) {

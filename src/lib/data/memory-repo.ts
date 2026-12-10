@@ -1,11 +1,11 @@
 import { buildTrips, heatPoints, mergeTrips, summarizeTrip, tripTitle } from '@/lib/trips/build';
 import { readImageBytes } from '@/lib/media/bytes';
-import type { BBox, NewPhoto, PhotoMeta, Trip, TripPhoto } from '@/lib/types';
+import type { BBox, MapPhoto, NewPhoto, PhotoMeta, Trip, TripPhoto } from '@/lib/types';
 
-import type { LibraryRepo, LibrarySnapshot, VisitedCountry } from './repo';
+import type { LibraryRepo, LibrarySnapshot, TripDates, VisitedCountry } from './repo';
 
 type StoredPhoto = PhotoMeta & { id: string; tripId: string | null; url: string | null };
-type ManualTrip = { id: string; title: string };
+type ManualTrip = { id: string; title: string; dates: TripDates | null };
 
 /** Repositorio en memoria: modo ejemplo, sin cuenta ni servidor. Se pierde al recargar. */
 export class MemoryRepo implements LibraryRepo {
@@ -33,7 +33,9 @@ export class MemoryRepo implements LibraryRepo {
         id: m.id,
         title: m.title,
         ...summarizeTrip(photos),
+        ...(m.dates ?? {}),
         manual: true,
+        manualDates: m.dates != null,
         coverUrl: photos.find((p) => p.url)?.url ?? null,
       };
     });
@@ -66,9 +68,9 @@ export class MemoryRepo implements LibraryRepo {
     );
   }
 
-  async createTrip(title: string, photos: NewPhoto[], onProgress?: (done: number) => void) {
+  async createTrip(title: string, photos: NewPhoto[], onProgress?: (done: number) => void, dates?: TripDates | null) {
     const id = `m${++this.seq}`;
-    this.manual.set(id, { id, title: title.trim() || tripTitle(summarizeTrip(photos).countries) });
+    this.manual.set(id, { id, title: title.trim() || tripTitle(summarizeTrip(photos).countries), dates: dates ?? null });
     await this.addTripPhotos(id, photos, onProgress);
     return id;
   }
@@ -97,7 +99,31 @@ export class MemoryRepo implements LibraryRepo {
     return [...this.photos.values()]
       .filter((p) => p.tripId === tripId)
       .sort((a, b) => a.takenAt - b.takenAt)
-      .map((p) => ({ id: p.id, tripId: p.tripId, takenAt: p.takenAt, lat: p.lat, lon: p.lon, country: p.country, url: p.url }));
+      .map(toTripPhoto);
+  }
+
+  async mapPhotos(): Promise<MapPhoto[]> {
+    return [...this.photos.values()]
+      .filter((p) => p.tripId != null && p.lat != null && p.lon != null)
+      .map((p) => ({ id: p.id, lat: p.lat!, lon: p.lon! }));
+  }
+
+  async photosByIds(ids: string[]): Promise<TripPhoto[]> {
+    const want = new Set(ids);
+    return [...this.photos.values()]
+      .filter((p) => want.has(p.id))
+      .sort((a, b) => a.takenAt - b.takenAt)
+      .map(toTripPhoto);
+  }
+
+  async setTripDates(tripId: string, dates: TripDates | null) {
+    const t = this.manual.get(tripId);
+    if (t) t.dates = dates;
+  }
+
+  async setPhotoDate(photoId: string, takenAt: number) {
+    const p = this.byId(photoId);
+    if (p) p.takenAt = takenAt;
   }
 
   private byId(id: string): StoredPhoto | undefined {
@@ -133,6 +159,16 @@ export class MemoryRepo implements LibraryRepo {
     this.manual.clear();
   }
 }
+
+const toTripPhoto = (p: StoredPhoto): TripPhoto => ({
+  id: p.id,
+  tripId: p.tripId,
+  takenAt: p.takenAt,
+  lat: p.lat,
+  lon: p.lon,
+  country: p.country,
+  url: p.url,
+});
 
 export function snapshotFrom(photos: PhotoMeta[]): LibrarySnapshot {
   const { home, trips } = buildTrips(photos);

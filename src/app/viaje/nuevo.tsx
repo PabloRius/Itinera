@@ -3,14 +3,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { DateField } from '@/components/date-field';
 import { PlaceSearch } from '@/components/place-search';
-import TravelMap, { type MapFocus, type MapPin } from '@/components/travel-map';
+import TravelMap, { type MapFocus } from '@/components/travel-map';
 import { countryName, createCountryLookup, loadCountryIndex } from '@/lib/geo/countries';
 import { placeName } from '@/lib/geo/nominatim';
 import { useLibrary } from '@/lib/library';
 import { pickPhotos } from '@/lib/media/pick';
 import { formatDateRange } from '@/lib/trips/build';
-import type { NewPhoto } from '@/lib/types';
+import { dayRange, toDayKey } from '@/lib/trips/dates';
+import type { MapPhoto, NewPhoto } from '@/lib/types';
 import { Button, isActive, T } from '@/ui/primitives';
 import { color, radius, space } from '@/ui/theme';
 
@@ -35,6 +37,8 @@ export default function NewTripScreen() {
   const [draft, setDraft] = useState<{ lat: number; lon: number } | null>(null);
   const [focus, setFocus] = useState<MapFocus | null>(null);
   const [saving, setSaving] = useState<number | null>(null);
+  /** Fechas puestas a mano; null = las de las fotos. */
+  const [dates, setDates] = useState<{ from: string; to: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -92,8 +96,11 @@ export default function NewTripScreen() {
     setSaving(0);
     try {
       let id = existingId;
-      if (id) await repo.addTripPhotos(id, photos, setSaving);
-      else id = await repo.createTrip(title.trim() || suggested || '', photos, setSaving);
+      const range = dates ? dayRange(dates.from, dates.to) : null;
+      // Las fotos sin fecha toman el primer día del viaje que se ha puesto a mano.
+      const toSave = range ? photos.map((p) => (p.dateKnown ? p : { ...p, takenAt: range.startAt + 12 * 3_600_000 })) : photos;
+      if (id) await repo.addTripPhotos(id, toSave, setSaving);
+      else id = await repo.createTrip(title.trim() || suggested || '', toSave, setSaving, range);
       await reload();
       router.replace({ pathname: '/viaje/[id]', params: { id } });
     } catch (e) {
@@ -102,31 +109,36 @@ export default function NewTripScreen() {
     }
   };
 
-  const pins = useMemo<MapPin[]>(() => {
-    const out: MapPin[] = photos
-      .filter((p) => p.lat != null && p.key !== placing)
-      .map((p) => ({ id: p.key, lat: p.lat!, lon: p.lon!, kind: 'photo', thumb: p.image?.uri, label: p.name }));
-    if (draft) out.push({ id: 'draft', lat: draft.lat, lon: draft.lon, kind: 'draft' });
-    return out;
-  }, [photos, placing, draft]);
+  const mapPhotos = useMemo<MapPhoto[]>(
+    () => photos.filter((p) => p.lat != null && p.key !== placing).map((p) => ({ id: p.key, lat: p.lat!, lon: p.lon! })),
+    [photos, placing],
+  );
 
   const located = photos.filter((p) => p.lat != null).length;
   const placingPhoto = photos.find((p) => p.key === placing);
-  const dates = photos.length ? formatDateRange(photos[0].takenAt, photos[photos.length - 1].takenAt) : null;
+  const photoRange = photos.length ? { from: toDayKey(photos[0].takenAt), to: toDayKey(photos[photos.length - 1].takenAt) } : null;
+  const shownRange = dates ? dayRange(dates.from, dates.to) : null;
+  const datesText = shownRange
+    ? formatDateRange(shownRange.startAt, shownRange.endAt)
+    : photos.length
+      ? formatDateRange(photos[0].takenAt, photos[photos.length - 1].takenAt)
+      : null;
+  const undated = photos.filter((p) => !p.dateKnown).length;
 
   const map = (
     <View style={[styles.map, wide ? styles.mapWide : { height: placing ? 380 : 300 }]}>
       <TravelMap
         heat={data.heat}
-        pins={pins}
-        selectedPin={selected}
-        fitPins={!focus}
+        photos={mapPhotos}
+        selectedPhoto={selected}
+        draft={draft}
+        fitPhotos={!focus}
         focus={focus}
         picking={placing != null}
         onPress={(p) => placing && setDraft(p)}
-        onPinPress={(id) => {
-          const p = photos.find((x) => x.key === id);
-          if (p) setSelected(p.key);
+        onPhotoGroup={(g) => {
+          if (g.ids.length === 1) setSelected(g.ids[0]);
+          else setFocus({ lat: g.lat, lon: g.lon, zoom: Math.min(17, g.expandZoom + 0.5) });
         }}
         dom={{ style: StyleSheet.absoluteFill, scrollEnabled: false }}
       />
@@ -203,9 +215,34 @@ export default function NewTripScreen() {
                 />
               </View>
             )}
+            {!existing &&
+              (dates ? (
+                <View style={styles.datesBox}>
+                  <T v="label">Fechas del viaje</T>
+                  <DateField label="Desde" value={dates.from} onChange={(from) => setDates({ ...dates, from })} />
+                  <DateField label="Hasta" value={dates.to} onChange={(to) => setDates({ ...dates, to })} />
+                  <Button label="Usar las fechas de las fotos" kind="quiet" onPress={() => setDates(null)} />
+                </View>
+              ) : (
+                <View style={styles.datesRow}>
+                  <T v="body">{datesText}</T>
+                  <Pressable accessibilityRole="button" onPress={() => photoRange && setDates(photoRange)} hitSlop={8}>
+                    <T v="small" style={{ color: color.sea, fontWeight: '600' }}>
+                      Cambiar fechas
+                    </T>
+                  </Pressable>
+                </View>
+              ))}
             <T v="small">
-              {dates} · {photos.length} {photos.length === 1 ? 'foto' : 'fotos'} · {located} con lugar
+              {photos.length} {photos.length === 1 ? 'foto' : 'fotos'} · {located} con lugar
+              {!dates && !existing ? ' · fechas sacadas de las fotos' : ''}
             </T>
+            {undated > 0 && (
+              <T v="small" style={{ color: color.accent }}>
+                {undated === 1 ? 'Una foto no trae fecha' : `${undated} fotos no traen fecha`}: les ponemos la del viaje. Puedes
+                cambiarla luego, al abrir la foto.
+              </T>
+            )}
             {located < photos.length && (
               <T v="small" style={{ color: color.accent }}>
                 {photos.length - located === 1 ? 'Una foto no trae' : `${photos.length - located} fotos no traen`} ubicación: pulsa
@@ -314,6 +351,8 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
   },
   panel: { gap: space.md },
+  datesRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, flexWrap: 'wrap' },
+  datesBox: { gap: space.md, backgroundColor: color.surface, padding: space.lg, borderRadius: radius.md, borderWidth: 1, borderColor: color.line },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
   placingThumb: { width: 64, height: 64, borderRadius: radius.sm },
   titleInput: {

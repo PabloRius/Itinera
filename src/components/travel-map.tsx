@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import countries50m from 'world-atlas/countries-50m.json';
 
 import { buildCountryIndex, countryName } from '@/lib/geo/countries';
-import type { HeatPoint } from '@/lib/types';
+import type { HeatPoint, MapPhoto } from '@/lib/types';
 import { color } from '@/ui/theme';
 import workerSource from '@/vendor/maplibre-worker.generated';
 
@@ -17,14 +17,15 @@ import { buildMapStyle } from './map-style';
 export type MapFocus = { lat: number; lon: number; zoom: number };
 export type Viewport = { west: number; south: number; east: number; north: number; zoom: number };
 
-export type MapPin = {
-  id: string;
+/** Lo que se ha tocado en el mapa: una foto suelta o un grupo de fotos cercanas. */
+export type PhotoGroup = {
+  ids: string[];
+  /** Fotos del grupo (puede haber más que ids si el grupo es enorme). */
+  total: number;
   lat: number;
   lon: number;
-  /** photo: foto propia (con miniatura si hay) · unseen: sitio sin visitar · draft: ubicación que se está eligiendo */
-  kind: 'photo' | 'unseen' | 'draft';
-  label?: string;
-  thumb?: string | null;
+  /** Zoom al que el grupo se separa en puntos sueltos. */
+  expandZoom: number;
 };
 
 type Props = {
@@ -37,19 +38,26 @@ type Props = {
   focus?: MapFocus | null;
   /** Hueco a respetar arriba (tarjetas superpuestas). */
   topInset?: number;
-  /** Hueco a respetar abajo al centrar un foco (tarjeta de resultados). */
+  /** Hueco a respetar abajo al centrar un foco (panel inferior). */
   bottomInset?: number;
-  pins?: MapPin[];
-  selectedPin?: string | null;
-  /** Encuadra los pines al cambiar (ficha de viaje). */
-  fitPins?: boolean;
+  /** Fotos con lugar: puntos que se agrupan al alejar el mapa. */
+  photos?: MapPhoto[];
+  selectedPhoto?: string | null;
+  /** Encuadra las fotos cuando cambian (ficha de viaje). */
+  fitPhotos?: boolean;
+  /** Ubicación que se está eligiendo. */
+  draft?: { lat: number; lon: number } | null;
   /** Cursor de selección: tocar el mapa elige un punto. */
   picking?: boolean;
   onPress?: (p: { lat: number; lon: number }) => void;
-  onPinPress?: (id: string) => void;
+  onPhotoGroup?: (g: PhotoGroup) => void;
   onViewportChange?: (v: Viewport) => void;
   dom?: import('expo/dom').DOMProps;
 };
+
+/** Máximo de fotos que se piden de un grupo para enseñarlas. */
+const GROUP_LIMIT = 300;
+const PHOTO_LAYERS = ['photo-cluster', 'photo-dot'];
 
 const index = buildCountryIndex(countries50m);
 const style = buildMapStyle(index);
@@ -80,12 +88,13 @@ export default function TravelMap({
   focus,
   topInset = 0,
   bottomInset = 0,
-  pins = [],
-  selectedPin = null,
-  fitPins = false,
+  photos = [],
+  selectedPhoto = null,
+  fitPhotos = false,
+  draft = null,
   picking = false,
   onPress,
-  onPinPress,
+  onPhotoGroup,
   onViewportChange,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
@@ -93,13 +102,13 @@ export default function TravelMap({
   const [ready, setReady] = useState(false);
   const [label, setLabel] = useState<string | null>(null);
   const prevVisited = useRef<string[]>([]);
-  const markers = useRef<maplibregl.Marker[]>([]);
+  const draftMarker = useRef<maplibregl.Marker | null>(null);
   // El encuadre automático sobre el calor se hace una sola vez, al llegar los datos.
   const framed = useRef(false);
   // Los callbacks cambian en cada render; el mapa lee siempre el último.
-  const cb = useRef({ onPress, onPinPress, onViewportChange, picking });
+  const cb = useRef({ onPress, onPhotoGroup, onViewportChange, picking });
   useEffect(() => {
-    cb.current = { onPress, onPinPress, onViewportChange, picking };
+    cb.current = { onPress, onPhotoGroup, onViewportChange, picking };
   });
 
   useEffect(() => {
@@ -116,13 +125,49 @@ export default function TravelMap({
     });
     map.touchZoomRotate.disableRotation();
     map.on('load', () => setReady(true));
-    map.on('click', (e) => {
-      if (!cb.current.picking && map.getZoom() < 6) {
-        const f = map.queryRenderedFeatures(e.point, { layers: ['land'] })[0];
-        setLabel(f ? countryName(String(f.properties.code)) : null);
+    map.on('click', async (e) => {
+      if (!cb.current.picking) {
+        // Margen de unos píxeles: los dedos no son precisos.
+        const pad = 8;
+        const hit = map.queryRenderedFeatures(
+          [
+            [e.point.x - pad, e.point.y - pad],
+            [e.point.x + pad, e.point.y + pad],
+          ],
+          { layers: PHOTO_LAYERS },
+        )[0];
+        if (hit) {
+          const [lon, lat] = (hit.geometry as GeoJSON.Point).coordinates;
+          const props = hit.properties as { id?: string; cluster_id?: number; point_count?: number };
+          if (props.cluster_id != null) {
+            const src = map.getSource('photos') as GeoJSONSource;
+            const [leaves, expandZoom] = await Promise.all([
+              src.getClusterLeaves(props.cluster_id, GROUP_LIMIT, 0),
+              src.getClusterExpansionZoom(props.cluster_id),
+            ]);
+            cb.current.onPhotoGroup?.({
+              ids: leaves.map((f) => String(f.properties?.id)),
+              total: props.point_count ?? leaves.length,
+              lat,
+              lon,
+              expandZoom,
+            });
+          } else if (props.id) {
+            cb.current.onPhotoGroup?.({ ids: [String(props.id)], total: 1, lat, lon, expandZoom: map.getZoom() });
+          }
+          return;
+        }
+        if (map.getZoom() < 6) {
+          const f = map.queryRenderedFeatures(e.point, { layers: ['land'] })[0];
+          setLabel(f ? countryName(String(f.properties.code)) : null);
+        }
       }
       cb.current.onPress?.({ lat: e.lngLat.lat, lon: e.lngLat.lng });
     });
+    for (const layer of PHOTO_LAYERS) {
+      map.on('mouseenter', layer, () => (map.getCanvas().style.cursor = 'pointer'));
+      map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''));
+    }
     const report = () => {
       const b = map.getBounds();
       cb.current.onViewportChange?.({
@@ -156,44 +201,42 @@ export default function TravelMap({
     if (show) for (const code of visited) map.setFeatureState({ source: 'countries', id: code }, { visited: true });
     prevVisited.current = show ? visited : [];
     map.setLayoutProperty('heat', 'visibility', show ? 'none' : 'visible');
-    map.setLayoutProperty('dots', 'visibility', show ? 'none' : 'visible');
     map.setFilter('suggested', ['in', ['get', 'code'], ['literal', show ? suggested : []]]);
   }, [ready, mode, visited, suggested]);
 
-  // Pines como marcadores HTML: permiten miniaturas y son pocos.
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map) return;
-    for (const m of markers.current) m.remove();
-    let n = 0;
-    markers.current = pins.map((p) => {
-      const el = pinElement(p, p.kind === 'unseen' ? ++n : 0, p.id === selectedPin);
-      el.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        cb.current.onPinPress?.(p.id);
-      });
-      return new maplibregl.Marker({ element: el, anchor: p.kind === 'photo' ? 'center' : 'bottom' })
-        .setLngLat([p.lon, p.lat])
-        .addTo(map);
+    (map.getSource('photos') as GeoJSONSource).setData({
+      type: 'FeatureCollection',
+      features: photos.map((p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { id: p.id } })),
     });
-  }, [ready, pins, selectedPin]);
+  }, [ready, photos]);
 
-  const pinKey = pins
-    .filter((p) => p.kind === 'photo')
-    .map((p) => p.id)
-    .join(',');
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map || !fitPins) return;
-    const located = pins.filter((p) => p.kind === 'photo');
-    if (located.length === 0) return;
+    if (!ready || !map) return;
+    map.setFilter('photo-selected', ['==', ['get', 'id'], selectedPhoto ?? '']);
+  }, [ready, selectedPhoto]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    draftMarker.current?.remove();
+    draftMarker.current = draft ? new maplibregl.Marker({ element: draftElement(), anchor: 'bottom' }).setLngLat([draft.lon, draft.lat]).addTo(map) : null;
+  }, [ready, draft]);
+
+  const photoKey = photos.map((p) => `${p.id}@${p.lat},${p.lon}`).join('|');
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !fitPhotos || photos.length === 0) return;
     const b = new maplibregl.LngLatBounds();
-    for (const p of located) b.extend([p.lon, p.lat]);
+    for (const p of photos) b.extend([p.lon, p.lat]);
     map.resize();
     map.fitBounds(b, { padding: 70, maxZoom: 13, duration: 0 });
-    // Solo cuando cambia el conjunto de fotos ubicadas.
+    // Solo cuando cambia el conjunto de fotos o su lugar.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, fitPins, pinKey]);
+  }, [ready, fitPhotos, photoKey]);
 
   const hasHeat = heat.length > 0;
   useEffect(() => {
@@ -206,7 +249,7 @@ export default function TravelMap({
         duration: 1200,
         padding: { top: topInset, bottom: bottomInset, left: 0, right: 0 },
       });
-    } else if (hasHeat && !fitPins && !framed.current) {
+    } else if (hasHeat && !fitPhotos && !framed.current) {
       framed.current = true;
       fitToHeat(map, heat, topInset);
     }
@@ -238,28 +281,9 @@ export default function TravelMap({
   );
 }
 
-function pinElement(p: MapPin, n: number, selected: boolean): HTMLElement {
+function draftElement(): HTMLElement {
   const el = document.createElement('div');
-  el.title = p.label ?? '';
-  el.style.cursor = 'pointer';
-  if (p.kind === 'photo') {
-    const size = selected ? 58 : 40;
-    Object.assign(el.style, {
-      width: `${size}px`,
-      height: `${size}px`,
-      borderRadius: '10px',
-      border: `2.5px solid ${selected ? color.accent : color.surface}`,
-      boxShadow: '0 2px 8px rgba(31,43,41,.35)',
-      background: p.thumb ? `center / cover no-repeat url("${p.thumb}")` : color.accent,
-    });
-    return el;
-  }
-  const isDraft = p.kind === 'draft';
-  const fill = isDraft ? color.accent : selected ? color.ink : color.sea;
-  const inner = isDraft
-    ? `<circle cx="15" cy="14" r="5" fill="${color.surface}"/>`
-    : `<text x="15" y="18.5" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="${color.surface}">${n}</text>`;
-  el.innerHTML = `<svg width="30" height="38" viewBox="0 0 30 38" aria-hidden="true"><path d="M15 37C15 37 2 22.5 2 14a13 13 0 0 1 26 0c0 8.5-13 23-13 23z" fill="${fill}" stroke="${color.surface}" stroke-width="2"/>${inner}</svg>`;
+  el.innerHTML = `<svg width="30" height="38" viewBox="0 0 30 38" aria-hidden="true"><path d="M15 37C15 37 2 22.5 2 14a13 13 0 0 1 26 0c0 8.5-13 23-13 23z" fill="${color.accent}" stroke="${color.surface}" stroke-width="2"/><circle cx="15" cy="14" r="5" fill="${color.surface}"/></svg>`;
   return el;
 }
 

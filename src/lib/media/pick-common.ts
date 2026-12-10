@@ -17,10 +17,10 @@ export function parseExifDate(v: unknown): number | null {
 }
 
 /** Las fotos sin fecha toman la de las demás del mismo lote (o hoy, si ninguna tiene). */
-export function fillMissingDates<T extends { takenAt: number | null }>(items: T[]): (T & { takenAt: number })[] {
+export function fillMissingDates<T extends { takenAt: number | null }>(items: T[]): (T & { takenAt: number; dateKnown: boolean })[] {
   const known = items.map((i) => i.takenAt).filter((t): t is number => t != null).sort((a, b) => a - b);
   const fallback = known.length ? known[Math.floor(known.length / 2)] : Date.now();
-  return items.map((i) => ({ ...i, takenAt: i.takenAt ?? fallback }));
+  return items.map((i) => ({ ...i, takenAt: i.takenAt ?? fallback, dateKnown: i.takenAt != null }));
 }
 
 let seq = 0;

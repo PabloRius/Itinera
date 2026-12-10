@@ -208,29 +208,16 @@ export function buildMapStyle(index: CountryIndex): StyleSpecification {
       id: 'heat',
       type: 'heatmap',
       source: 'heat',
-      maxzoom: 13,
       paint: {
         'heatmap-weight': ['interpolate', ['linear'], ['get', 'w'], 0, 0.05, 1, 1],
         'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 0, 0.1, 3, 0.2, 6, 0.55, 10, 1.2, 13, 1.6],
-        'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 0, 6, 4, 16, 9, 26, 13, 40],
-        'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.85, 13, 0.25],
+        'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 0, 6, 4, 16, 9, 26, 13, 40, 16, 60],
+        // Al acercarse, el calor se aclara para que manden los puntos de las fotos.
+        'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.85, 14, 0.45],
         'heatmap-color': [
           'interpolate', ['linear'], ['heatmap-density'],
           0, heatRamp[0], 0.15, heatRamp[1], 0.35, heatRamp[2], 0.6, heatRamp[3], 0.85, heatRamp[4], 1, heatRamp[5],
         ],
-      },
-    },
-    {
-      id: 'dots',
-      type: 'circle',
-      source: 'heat',
-      minzoom: 9,
-      paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 2.5, 14, 6],
-        'circle-color': color.accent,
-        'circle-opacity': ['interpolate', ['linear'], ['zoom'], 9, 0, 11, 0.9],
-        'circle-stroke-color': color.surface,
-        'circle-stroke-width': 1.2,
       },
     },
     // ── Rótulos ──
@@ -307,6 +294,58 @@ export function buildMapStyle(index: CountryIndex): StyleSpecification {
       layout: { 'text-field': NAME, 'text-font': FONT_BOLD, 'text-size': 12, 'text-transform': 'uppercase', 'text-letter-spacing': 0.12, 'text-max-width': 7 },
       paint: { 'text-color': color.inkFaint, 'text-halo-color': pal.halo, 'text-halo-width': 1.2 },
     },
+    // ── Fotos: puntos que se agrupan al alejar ──
+    {
+      id: 'photo-cluster',
+      type: 'circle',
+      source: 'photos',
+      filter: ['has', 'point_count'],
+      paint: {
+        'circle-color': color.ink,
+        'circle-opacity': 0.88,
+        'circle-radius': ['step', ['get', 'point_count'], 14, 5, 17, 20, 21, 100, 26],
+        'circle-stroke-color': color.surface,
+        'circle-stroke-width': 2.5,
+      },
+    },
+    {
+      id: 'photo-cluster-count',
+      type: 'symbol',
+      source: 'photos',
+      filter: ['has', 'point_count'],
+      layout: {
+        'text-field': ['get', 'point_count_abbreviated'],
+        'text-font': FONT_BOLD,
+        'text-size': 13,
+        'text-allow-overlap': true,
+        'text-ignore-placement': true,
+      },
+      paint: { 'text-color': color.surface },
+    },
+    {
+      id: 'photo-dot',
+      type: 'circle',
+      source: 'photos',
+      filter: ['!', ['has', 'point_count']],
+      paint: {
+        'circle-color': color.accent,
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 6, 14, 8],
+        'circle-stroke-color': color.surface,
+        'circle-stroke-width': 2.5,
+      },
+    },
+    {
+      id: 'photo-selected',
+      type: 'circle',
+      source: 'photos',
+      filter: ['==', ['get', 'id'], ''],
+      paint: {
+        'circle-color': 'rgba(0,0,0,0)',
+        'circle-radius': 15,
+        'circle-stroke-color': color.accent,
+        'circle-stroke-width': 3,
+      },
+    },
   ];
 
   return {
@@ -321,7 +360,14 @@ export function buildMapStyle(index: CountryIndex): StyleSpecification {
         attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · OpenFreeMap',
       },
       heat: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-      places: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      photos: {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] },
+        cluster: true,
+        clusterRadius: 46,
+        // Más cerca de esto, cada foto es su propio punto.
+        clusterMaxZoom: 16,
+      },
     },
     layers,
   };

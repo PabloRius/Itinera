@@ -5,6 +5,7 @@ import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { countryName } from '@/lib/geo/countries';
 import { useLibrary } from '@/lib/library';
 import { formatDateRange } from '@/lib/trips/build';
+import { tripDays } from '@/lib/trips/dates';
 import type { Trip } from '@/lib/types';
 import { Button, isActive, nf, Screen, T } from '@/ui/primitives';
 import { color, radius, space } from '@/ui/theme';
@@ -57,7 +58,7 @@ export default function TripsScreen() {
 
 function TripRow({ trip }: { trip: Trip }) {
   const router = useRouter();
-  const days = Math.max(1, Math.round((trip.endAt - trip.startAt) / 86_400_000) + 1);
+  const days = tripDays(trip.startAt, trip.endAt);
   return (
     <Pressable
       accessibilityRole="link"

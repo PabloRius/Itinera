@@ -1,18 +1,19 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Image, Modal, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { DateField } from '@/components/date-field';
+import { PhotoViewer } from '@/components/photo-viewer';
 import { PlaceSearch } from '@/components/place-search';
-import TravelMap, { type MapFocus, type MapPin } from '@/components/travel-map';
+import TravelMap, { type MapFocus } from '@/components/travel-map';
 import { countryName, createCountryLookup, loadCountryIndex } from '@/lib/geo/countries';
 import { useLibrary } from '@/lib/library';
 import { formatDateRange } from '@/lib/trips/build';
-import type { HeatPoint, TripPhoto } from '@/lib/types';
+import { dayRange, toDayKey, tripDays } from '@/lib/trips/dates';
+import type { HeatPoint, MapPhoto, TripPhoto } from '@/lib/types';
 import { Button, isActive, nf, T } from '@/ui/primitives';
 import { color, MAX_WIDTH, radius, space } from '@/ui/theme';
-
-const DATE = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 export default function TripScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -24,7 +25,9 @@ export default function TripScreen() {
 
   const [heat, setHeat] = useState<HeatPoint[]>([]);
   const [photos, setPhotos] = useState<TripPhoto[]>([]);
-  const [open, setOpen] = useState<TripPhoto | null>(null);
+  const [open, setOpen] = useState<number | null>(null);
+  const [sureDelete, setSureDelete] = useState<string | null>(null);
+  const [editDates, setEditDates] = useState<{ from: string; to: string } | null>(null);
   const [placing, setPlacing] = useState<TripPhoto | null>(null);
   const [draft, setDraft] = useState<{ lat: number; lon: number } | null>(null);
   const [focus, setFocus] = useState<MapFocus | null>(null);
@@ -53,13 +56,10 @@ export default function TripScreen() {
     return { lat: trip.centerLat, lon: trip.centerLon, zoom: Math.max(2, Math.min(11, Math.log2(360 / span) - 0.8)) };
   }, [trip, heat]);
 
-  const pins = useMemo<MapPin[]>(() => {
-    const out: MapPin[] = photos
-      .filter((p) => p.lat != null && p.id !== placing?.id)
-      .map((p) => ({ id: p.id, lat: p.lat!, lon: p.lon!, kind: 'photo', thumb: p.url }));
-    if (draft) out.push({ id: 'draft', ...draft, kind: 'draft' });
-    return out;
-  }, [photos, placing, draft]);
+  const mapPhotos = useMemo<MapPhoto[]>(
+    () => photos.filter((p) => p.lat != null && p.id !== placing?.id).map((p) => ({ id: p.id, lat: p.lat!, lon: p.lon! })),
+    [photos, placing],
+  );
 
   if (!trip) {
     return (
@@ -89,22 +89,34 @@ export default function TripScreen() {
       await Promise.all([loadPhotos(), reload()]);
     });
 
-  const days = Math.max(1, Math.round((trip.endAt - trip.startAt) / 86_400_000) + 1);
-  const located = photos.filter((p) => p.lat != null);
-  const center = located.length
-    ? { lat: located.reduce((s, p) => s + p.lat!, 0) / located.length, lon: located.reduce((s, p) => s + p.lon!, 0) / located.length }
-    : { lat: trip.centerLat, lon: trip.centerLon };
+  const saveDates = (dates: { from: string; to: string } | null) =>
+    act(async () => {
+      const range = dates ? dayRange(dates.from, dates.to) : null;
+      if (dates && !range) return;
+      await repo.setTripDates(trip.id, range);
+      setEditDates(null);
+      await reload();
+    });
+
+  const days = tripDays(trip.startAt, trip.endAt);
+  const openPhoto = open != null ? photos[open] : undefined;
 
   const map = (
     <View style={[styles.map, wide ? { flex: 1 } : { height: placing ? 400 : 360 }]}>
       <TravelMap
         heat={trip.manual ? data.heat : heat}
-        pins={pins}
-        fitPins={trip.manual && !focus}
+        photos={mapPhotos}
+        selectedPhoto={openPhoto?.id ?? null}
+        draft={draft}
+        fitPhotos={trip.manual && !focus}
         focus={focus ?? autoFocus}
         picking={placing != null}
         onPress={(p) => placing && setDraft(p)}
-        onPinPress={(pid) => setOpen(photos.find((p) => p.id === pid) ?? null)}
+        onPhotoGroup={(g) => {
+          // Una foto: se abre. Varias juntas: se acerca el mapa hasta separarlas.
+          if (g.ids.length === 1) setOpen(photos.findIndex((p) => p.id === g.ids[0]));
+          else setFocus({ lat: g.lat, lon: g.lon, zoom: Math.min(17, g.expandZoom + 0.5) });
+        }}
         dom={{ style: StyleSheet.absoluteFill, scrollEnabled: false }}
       />
       {placing && (
@@ -123,7 +135,30 @@ export default function TripScreen() {
       <ScrollView
         style={wide ? styles.sideWide : { flex: 1 }}
         contentContainerStyle={[styles.body, { paddingTop: wide ? insets.top + 64 : space.xl, paddingBottom: insets.bottom + space.xxl }]}>
-        <T v="label">{formatDateRange(trip.startAt, trip.endAt)}</T>
+        {editDates ? (
+          <View style={styles.panel}>
+            <T v="heading">Fechas del viaje</T>
+            <DateField label="Desde" value={editDates.from} onChange={(from) => setEditDates({ ...editDates, from })} />
+            <DateField label="Hasta" value={editDates.to} onChange={(to) => setEditDates({ ...editDates, to })} />
+            <View style={styles.actions}>
+              <Button label="Guardar fechas" onPress={() => saveDates(editDates)} />
+              <Button label="Cancelar" kind="quiet" onPress={() => setEditDates(null)} />
+            </View>
+            {trip.manualDates && <Button label="Usar las fechas de las fotos" kind="quiet" onPress={() => saveDates(null)} />}
+          </View>
+        ) : (
+          <Pressable
+            disabled={!trip.manual}
+            onPress={() => setEditDates({ from: toDayKey(trip.startAt), to: toDayKey(trip.endAt) })}
+            style={styles.datesRow}>
+            <T v="label">{formatDateRange(trip.startAt, trip.endAt)}</T>
+            {trip.manual && (
+              <T v="small" style={{ color: color.sea, fontWeight: '600' }}>
+                Cambiar fechas
+              </T>
+            )}
+          </Pressable>
+        )}
         {renaming != null ? (
           <View style={{ gap: space.sm }}>
             <TextInput style={styles.titleInput} value={renaming} onChangeText={setRenaming} autoFocus />
@@ -184,8 +219,8 @@ export default function TripScreen() {
         {trip.manual ? (
           <>
             <View style={styles.grid}>
-              {photos.map((p) => (
-                <Pressable key={p.id} onPress={() => setOpen(p)} style={(s) => [styles.tile, isActive(s) && { opacity: 0.85 }]}>
+              {photos.map((p, i) => (
+                <Pressable key={p.id} onPress={() => setOpen(i)} style={(s) => [styles.tile, isActive(s) && { opacity: 0.85 }]}>
                   {p.url ? <Image source={{ uri: p.url }} style={styles.tileImg} /> : <View style={[styles.tileImg, { backgroundColor: color.line }]} />}
                   {p.lat == null && (
                     <View style={styles.badge}>
@@ -199,13 +234,6 @@ export default function TripScreen() {
             </View>
             <View style={styles.actions}>
               <Button label="Añadir fotos" onPress={() => router.push({ pathname: '/viaje/nuevo', params: { viaje: trip.id } })} />
-              {located.length > 0 && (
-                <Button
-                  label="¿Qué nos faltó ver aquí?"
-                  kind="quiet"
-                  onPress={() => router.push({ pathname: '/', params: { lat: String(center.lat), lon: String(center.lon), explorar: '1' } })}
-                />
-              )}
             </View>
             <View style={{ marginTop: space.xl }}>
               <Button
@@ -226,59 +254,44 @@ export default function TripScreen() {
         )}
       </ScrollView>
 
-      <Lightbox
-        key={open?.id ?? 'none'}
-        photo={open}
-        onClose={() => setOpen(null)}
-        onPlace={(p) => {
-          setOpen(null);
-          setPlacing(p);
-          setDraft(p.lat != null ? { lat: p.lat, lon: p.lon! } : null);
+      <PhotoViewer
+        photos={photos}
+        index={open}
+        onIndex={(i) => (setOpen(i), setSureDelete(null))}
+        caption={() => trip.title}
+        onChangeDate={async (p, takenAt) => {
+          await repo.setPhotoDate(p.id, takenAt);
+          // Las fotos se reordenan por fecha: el visor sigue en la misma foto.
+          const list = await repo.tripPhotos(trip.id);
+          setPhotos(list);
+          setOpen(list.findIndex((x) => x.id === p.id));
+          await reload();
         }}
-        onDelete={(p) =>
-          act(async () => {
-            await repo.deletePhoto(p.id);
-            setOpen(null);
-            await Promise.all([loadPhotos(), reload()]);
-          })
-        }
+        actions={(p) => [
+          {
+            label: p.lat == null ? 'Ubicar en el mapa' : 'Cambiar lugar',
+            onPress: () => {
+              setOpen(null);
+              setPlacing(p);
+              setDraft(p.lat != null ? { lat: p.lat, lon: p.lon! } : null);
+            },
+          },
+          {
+            label: sureDelete === p.id ? '¿Seguro? Pulsa otra vez' : 'Borrar foto',
+            kind: sureDelete === p.id ? 'danger' : 'quiet',
+            onPress: () =>
+              sureDelete === p.id
+                ? act(async () => {
+                    await repo.deletePhoto(p.id);
+                    setOpen(null);
+                    setSureDelete(null);
+                    await Promise.all([loadPhotos(), reload()]);
+                  })
+                : setSureDelete(p.id),
+          },
+        ]}
       />
     </View>
-  );
-}
-
-function Lightbox({
-  photo,
-  onClose,
-  onPlace,
-  onDelete,
-}: {
-  photo: TripPhoto | null;
-  onClose: () => void;
-  onPlace: (p: TripPhoto) => void;
-  onDelete: (p: TripPhoto) => void;
-}) {
-  const insets = useSafeAreaInsets();
-  const [sure, setSure] = useState(false);
-  if (!photo) return null;
-  return (
-    <Modal transparent animationType="fade" visible onRequestClose={onClose}>
-      <View style={[styles.lightbox, { paddingTop: insets.top + space.lg, paddingBottom: insets.bottom + space.lg }]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Cerrar" />
-        {photo.url && <Image source={{ uri: photo.url }} style={styles.big} resizeMode="contain" />}
-        <View style={styles.lightboxBar}>
-          <T v="small" style={{ color: color.surface }}>
-            {DATE.format(photo.takenAt)}
-            {photo.country ? ` · ${countryName(photo.country)}` : ' · sin lugar'}
-          </T>
-          <View style={styles.actions}>
-            <Button label={photo.lat == null ? 'Ubicar en el mapa' : 'Cambiar lugar'} onPress={() => onPlace(photo)} />
-            <Button label={sure ? '¿Seguro? Pulsa otra vez' : 'Borrar foto'} kind="quiet" onPress={() => (sure ? onDelete(photo) : setSure(true))} />
-            <Button label="Cerrar" kind="quiet" onPress={onClose} />
-          </View>
-        </View>
-      </View>
-    </Modal>
   );
 }
 
@@ -305,6 +318,7 @@ const styles = StyleSheet.create({
     paddingVertical: space.sm,
     borderRadius: radius.pill,
   },
+  datesRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, flexWrap: 'wrap' },
   facts: { flexDirection: 'row', gap: space.xxl, marginVertical: space.sm },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   chip: { backgroundColor: color.surface, borderColor: color.line, borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: space.xs },
@@ -324,7 +338,4 @@ const styles = StyleSheet.create({
   tile: { width: 132, height: 132, borderRadius: radius.md, overflow: 'hidden' },
   tileImg: { width: '100%', height: '100%' },
   badge: { position: 'absolute', left: 6, bottom: 6, backgroundColor: color.accent, borderRadius: radius.sm, paddingHorizontal: 6, paddingVertical: 2 },
-  lightbox: { flex: 1, backgroundColor: 'rgba(20,26,25,.94)', justifyContent: 'center', paddingHorizontal: space.lg, gap: space.lg },
-  big: { flex: 1, width: '100%' },
-  lightboxBar: { alignItems: 'center', gap: space.md },
 });

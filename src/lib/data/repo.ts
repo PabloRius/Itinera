@@ -1,4 +1,7 @@
-import type { BBox, HeatPoint, Home, NewPhoto, PhotoMeta, Trip, TripPhoto } from '@/lib/types';
+import type { BBox, HeatPoint, Home, MapPhoto, NewPhoto, PhotoMeta, Trip, TripPhoto } from '@/lib/types';
+
+/** Fechas de un viaje puestas a mano (de las 00:00 del primer día a las 23:59 del último). */
+export type TripDates = { startAt: number; endAt: number };
 
 export type VisitedCountry = { code: string; photos: number; firstAt: number };
 
@@ -24,14 +27,23 @@ export interface LibraryRepo {
   heatIn(box: BBox): Promise<HeatPoint[]>;
 
   // ── Viajes manuales con unas pocas fotos ──
-  /** Crea un viaje con sus fotos y devuelve su id. */
-  createTrip(title: string, photos: NewPhoto[], onProgress?: (done: number) => void): Promise<string>;
+  /** Crea un viaje con sus fotos y devuelve su id. Sin `dates`, las fechas salen de las fotos. */
+  createTrip(title: string, photos: NewPhoto[], onProgress?: (done: number) => void, dates?: TripDates | null): Promise<string>;
   addTripPhotos(tripId: string, photos: NewPhoto[], onProgress?: (done: number) => void): Promise<void>;
   tripPhotos(tripId: string): Promise<TripPhoto[]>;
   setPhotoLocation(photoId: string, loc: { lat: number; lon: number; country: string | null } | null): Promise<void>;
   deletePhoto(photoId: string): Promise<void>;
   renameTrip(tripId: string, title: string): Promise<void>;
   deleteTrip(tripId: string): Promise<void>;
+  /** Fechas a mano; null vuelve a calcularlas a partir de las fotos. */
+  setTripDates(tripId: string, dates: TripDates | null): Promise<void>;
+  setPhotoDate(photoId: string, takenAt: number): Promise<void>;
+
+  // ── Mapa ──
+  /** Fotos guardadas con lugar, para pintarlas como puntos. */
+  mapPhotos(): Promise<MapPhoto[]>;
+  /** Fotos concretas (las de un grupo del mapa), con su URL. */
+  photosByIds(ids: string[]): Promise<TripPhoto[]>;
 
   /** Borra todos los datos del usuario. */
   clear(): Promise<void>;
