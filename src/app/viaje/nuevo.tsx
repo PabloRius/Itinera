@@ -366,8 +366,8 @@ export default function NewTripScreen() {
             )}
             {failed.length > 0 && (
               <T v="small" style={{ color: color.danger }}>
-                No hemos podido abrir {failed.join(', ')} en este navegador (suele pasar con fotos HEIC del iPhone fuera de
-                Safari). Se guardan su fecha y lugar, pero sin imagen.
+                No hemos podido abrir {failed.join(', ')}. Se guardan su fecha y lugar, pero sin imagen. Si es una foto muy
+                rara, prueba a exportarla como JPEG desde la app Fotos.
               </T>
             )}
             <View style={styles.grid}>

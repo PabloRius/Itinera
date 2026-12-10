@@ -22,13 +22,29 @@ async function encode(bitmap: ImageBitmap, side: number, quality: number): Promi
   return blob ? { blob, w, h } : null;
 }
 
-/** Reduce la foto en el navegador (copia + miniatura). Null si no sabe abrirla (p. ej. HEIC en Chrome). */
+/**
+ * Abre una foto HEIC/HEIF del iPhone en navegadores que no la entienden (Chrome, Firefox).
+ * El conversor pesa ~3 MB: se descarga solo la primera vez que hace falta.
+ */
+async function decodeHeic(file: File): Promise<ImageBitmap | null> {
+  try {
+    const { heicTo, isHeic } = await import('heic-to/csp');
+    if (!(await isHeic(file))) return null;
+    return await heicTo({ blob: file, type: 'bitmap' });
+  } catch {
+    return null;
+  }
+}
+
+/** Reduce la foto en el navegador (copia + miniatura). Null si no sabe abrirla. */
 async function prepare(file: File): Promise<PreparedImage | null> {
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
   } catch {
-    return null;
+    const heic = await decodeHeic(file);
+    if (!heic) return null;
+    bitmap = heic;
   }
   try {
     const big = await encode(bitmap, MAX_SIDE, 0.82);

@@ -77,3 +77,11 @@ docs/PLAN.md        Arquitectura, seguridad, proveedores y hoja de ruta
 ```
 
 Más detalle en [docs/PLAN.md](docs/PLAN.md).
+
+## Fotos HEIC en la web
+
+Chrome y Firefox no saben abrir las fotos HEIC del iPhone. En ese caso la app carga
+[`heic-to`](https://github.com/hoppergee/heic-to) (versión `csp`, sin `eval` ni WebAssembly, compatible
+con la CSP de `vercel.json`) para convertirlas en el navegador. Pesa unos 3 MB y va en un archivo
+aparte que solo se descarga la primera vez que aparece una foto HEIC. Es LGPL-3.0 (usa libheif) y
+se distribuye sin modificar.
