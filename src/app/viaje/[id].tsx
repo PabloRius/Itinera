@@ -13,6 +13,7 @@ import { formatDateRange } from '@/lib/trips/build';
 import { dayRange, toDayKey, tripDays } from '@/lib/trips/dates';
 import type { HeatPoint, MapPhoto, TripPhoto } from '@/lib/types';
 import { Button, isActive, nf, T } from '@/ui/primitives';
+import { errorText } from '@/lib/errors';
 import { color, MAX_WIDTH, radius, space } from '@/ui/theme';
 
 export default function TripScreen() {
@@ -42,7 +43,7 @@ export default function TripScreen() {
 
   useEffect(() => {
     if (!trip) return;
-    if (trip.manual) loadPhotos()?.catch((e) => setError(String(e)));
+    if (trip.manual) loadPhotos()?.catch((e) => setError(errorText(e)));
     else repo.heatBetween(trip.startAt, trip.endAt).then(setHeat).catch(() => setHeat([]));
     // Solo al cambiar de viaje.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -75,7 +76,7 @@ export default function TripScreen() {
     try {
       await fn();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     }
   };
 

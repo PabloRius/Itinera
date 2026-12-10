@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react
 
 import { searchPlaces, type PlaceResult } from '@/lib/geo/nominatim';
 import { isActive, T } from '@/ui/primitives';
+import { errorText } from '@/lib/errors';
 import { color, radius, space } from '@/ui/theme';
 
 /** Buscar un sitio por nombre («Punta de la Banya», «Riumar»…) y elegirlo de una lista. */
@@ -19,7 +20,7 @@ export function PlaceSearch({ onPick }: { onPick: (p: PlaceResult) => void }) {
     try {
       setResults(await searchPlaces(q));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }

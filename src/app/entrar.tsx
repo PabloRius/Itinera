@@ -3,6 +3,7 @@ import { KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'rea
 
 import { useAuth } from '@/lib/auth';
 import { Button, T } from '@/ui/primitives';
+import { errorText } from '@/lib/errors';
 import { color, radius, space } from '@/ui/theme';
 
 /** Entrada sin contraseña: correo → código de 6 dígitos. Solo para personas invitadas. */
@@ -87,7 +88,7 @@ export default function SignInScreen() {
 }
 
 function friendly(e: unknown): string {
-  const msg = e instanceof Error ? e.message : String(e);
+  const msg = errorText(e);
   if (/signups not allowed|not found|user not found/i.test(msg)) return 'Este correo no tiene acceso todavía. Pide una invitación.';
   if (/expired|invalid/i.test(msg)) return 'El código no es correcto o ha caducado. Pide otro.';
   if (/rate limit|too many/i.test(msg)) return 'Demasiados intentos. Espera unos minutos y vuelve a probar.';

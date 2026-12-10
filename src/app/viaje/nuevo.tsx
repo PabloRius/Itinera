@@ -14,6 +14,7 @@ import { formatDateRange } from '@/lib/trips/build';
 import { dayRange, toDayKey } from '@/lib/trips/dates';
 import type { MapPhoto, NewPhoto } from '@/lib/types';
 import { Button, isActive, T } from '@/ui/primitives';
+import { errorText } from '@/lib/errors';
 import { color, radius, space } from '@/ui/theme';
 
 type Lookup = (lat: number, lon: number) => string | null;
@@ -104,7 +105,7 @@ export default function NewTripScreen() {
       await reload();
       router.replace({ pathname: '/viaje/[id]', params: { id } });
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
       setSaving(null);
     }
   };

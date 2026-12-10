@@ -7,6 +7,7 @@ import { countryName } from '@/lib/geo/countries';
 import { moveToDay, toDayKey } from '@/lib/trips/dates';
 import type { TripPhoto } from '@/lib/types';
 import { Button, isActive, T } from '@/ui/primitives';
+import { errorText } from '@/lib/errors';
 import { color, radius, space } from '@/ui/theme';
 
 const DATE = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -94,7 +95,7 @@ function Details({
       await onChangeDate(photo, t);
       setEditing(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }

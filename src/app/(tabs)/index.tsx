@@ -11,6 +11,7 @@ import { placeName } from '@/lib/geo/nominatim';
 import { useLibrary } from '@/lib/library';
 import type { HeatPoint, MapPhoto, TripPhoto } from '@/lib/types';
 import { Button, isActive, nf, T } from '@/ui/primitives';
+import { errorText } from '@/lib/errors';
 import { color, radius, space } from '@/ui/theme';
 
 /** A partir de este zoom el calor se pinta foto a foto. */
@@ -79,7 +80,7 @@ export default function MapScreen() {
       const name = await placeName([{ lat: group.lat, lon: group.lon }]).catch(() => null);
       if (req === groupReq.current) setSheet((s) => (s ? { ...s, place: name } : s));
     } catch (e) {
-      if (req === groupReq.current) setSheet({ group, photos: [], place: null, error: e instanceof Error ? e.message : String(e) });
+      if (req === groupReq.current) setSheet({ group, photos: [], place: null, error: errorText(e) });
     }
   }
 

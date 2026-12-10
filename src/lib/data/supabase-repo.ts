@@ -216,7 +216,8 @@ export class SupabaseRepo implements LibraryRepo {
       title: title.trim() || tripTitle(s.countries),
       start_at: new Date(dates?.startAt ?? s.startAt).toISOString(),
       end_at: new Date(dates?.endAt ?? s.endAt).toISOString(),
-      manual_dates: dates != null,
+      // Solo si hay fechas a mano: así crear viajes funciona aunque falte esa migración.
+      ...(dates ? { manual_dates: true } : {}),
       photo_count: 0,
       geo_photo_count: 0,
       center_lat: s.centerLat,
@@ -289,7 +290,8 @@ export class SupabaseRepo implements LibraryRepo {
   private async refreshTrip(tripId: string) {
     const [{ data, error }, trip] = await Promise.all([
       this.db.from('photos').select('taken_at, lat, lon, country').eq('trip_id', tripId),
-      this.db.from('trips').select('manual_dates').eq('id', tripId).maybeSingle(),
+      // '*' y no 'manual_dates': si falta la columna (migración pendiente) no debe romper.
+      this.db.from('trips').select('*').eq('id', tripId).maybeSingle(),
     ]);
     if (error) throw error;
     if (trip.error) throw trip.error;

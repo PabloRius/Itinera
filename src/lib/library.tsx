@@ -5,6 +5,7 @@ import { generateDemoPhotos } from '@/lib/data/demo-data';
 import { MemoryRepo } from '@/lib/data/memory-repo';
 import { EMPTY_SNAPSHOT, type LibraryRepo, type LibrarySnapshot } from '@/lib/data/repo';
 import { SupabaseRepo } from '@/lib/data/supabase-repo';
+import { errorText } from '@/lib/errors';
 import { supabase } from '@/lib/supabase/client';
 
 type LibraryState = {
@@ -47,7 +48,7 @@ function LibraryStore({ children }: { children: ReactNode }) {
     try {
       setData(await repo.load());
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     } finally {
       setLoading(false);
     }
@@ -60,7 +61,7 @@ function LibraryStore({ children }: { children: ReactNode }) {
     repo
       .load()
       .then((d) => live && setData(d))
-      .catch((e) => live && setError(e instanceof Error ? e.message : String(e)))
+      .catch((e) => live && setError(errorText(e)))
       .finally(() => live && setLoading(false));
     return () => {
       live = false;

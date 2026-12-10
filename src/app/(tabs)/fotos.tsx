@@ -7,6 +7,7 @@ import type { PickedSource, ScanProgress } from '@/lib/import/scan-types';
 import { pickLabel, pickSource, sourceDescription } from '@/lib/import/source';
 import { useLibrary } from '@/lib/library';
 import { Button, Card, Divider, nf, Screen, T } from '@/ui/primitives';
+import { errorText } from '@/lib/errors';
 import { color, radius, space } from '@/ui/theme';
 
 type Phase =
@@ -30,7 +31,7 @@ export default function PhotosScreen() {
     try {
       source = await picking;
     } catch (e) {
-      setPhase({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
+      setPhase({ kind: 'error', message: errorText(e) });
       return;
     }
     if (!source) return;
@@ -58,7 +59,7 @@ export default function PhotosScreen() {
       await reload();
       setPhase({ kind: 'done', progress, added, cancelled: controller.signal.aborted });
     } catch (e) {
-      setPhase({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
+      setPhase({ kind: 'error', message: errorText(e) });
     } finally {
       abort.current = null;
     }
