@@ -223,13 +223,32 @@ export class SupabaseRepo implements LibraryRepo {
       edited: true,
     });
     if (error) throw error;
-    await this.addTripPhotos(id, photos, onProgress);
+    let saved = 0;
+    try {
+      await this.addTripPhotos(id, photos, (n) => {
+        saved = n;
+        onProgress?.(n);
+      });
+    } catch (e) {
+      // Si no se ha guardado ninguna foto, no dejamos un viaje vacío.
+      if (saved === 0) await this.db.from('trips').delete().eq('id', id);
+      throw e;
+    }
     return id;
   }
 
   async addTripPhotos(tripId: string, photos: NewPhoto[], onProgress?: (done: number) => void) {
     const uid = await this.userId();
     let done = 0;
+    try {
+      await this.savePhotos(uid, tripId, photos, () => onProgress?.(++done));
+    } finally {
+      // Aunque falle a medias, el viaje refleja las fotos que sí se guardaron.
+      if (done > 0) await this.refreshTrip(tripId);
+    }
+  }
+
+  private async savePhotos(uid: string, tripId: string, photos: NewPhoto[], onSaved: () => void) {
     for (const p of photos) {
       let path: string | null = null;
       if (p.image) {
@@ -259,9 +278,8 @@ export class SupabaseRepo implements LibraryRepo {
         if (path) await this.db.storage.from(BUCKET).remove([path]);
         throw error;
       }
-      onProgress?.(++done);
+      onSaved();
     }
-    await this.refreshTrip(tripId);
   }
 
   /** Recalcula fechas, centro y países de un viaje manual a partir de sus fotos. */

@@ -3,6 +3,8 @@ import { parse as parseExif } from 'exifr';
 import { EXIF_PICK, hashKey, validCoords, type ExifSubset } from '@/lib/import/parse';
 import type { PreparedImage } from '@/lib/types';
 
+import { keepBlob } from './blob-store.web';
+
 import { fillMissingDates, localKey, MAX_PHOTOS_PER_PICK, MAX_SIDE, type PickResult } from './pick-common';
 
 /** Reduce la foto en el navegador. Devuelve null si el navegador no sabe abrirla (p. ej. HEIC en Chrome). */
@@ -26,7 +28,7 @@ async function prepare(file: File): Promise<PreparedImage | null> {
   let blob = await toBlob('image/webp');
   if (!blob || blob.type !== 'image/webp') blob = await toBlob('image/jpeg');
   if (!blob) return null;
-  return { uri: URL.createObjectURL(blob), mime: blob.type === 'image/webp' ? 'image/webp' : 'image/jpeg', width: w, height: h };
+  return { uri: keepBlob(blob), mime: blob.type === 'image/webp' ? 'image/webp' : 'image/jpeg', width: w, height: h };
 }
 
 /** Abre el selector de fotos. Debe llamarse directamente desde un clic. */

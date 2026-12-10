@@ -1,4 +1,5 @@
 import { buildTrips, heatPoints, mergeTrips, summarizeTrip, tripTitle } from '@/lib/trips/build';
+import { readImageBytes } from '@/lib/media/bytes';
 import type { BBox, NewPhoto, PhotoMeta, Trip, TripPhoto } from '@/lib/types';
 
 import type { LibraryRepo, LibrarySnapshot, VisitedCountry } from './repo';
@@ -75,6 +76,8 @@ export class MemoryRepo implements LibraryRepo {
   async addTripPhotos(tripId: string, photos: NewPhoto[], onProgress?: (done: number) => void) {
     let done = 0;
     for (const p of photos) {
+      // Lee la foto igual que la subida real, para que el modo ejemplo falle donde fallaría ella.
+      if (p.image) await readImageBytes(p.image.uri);
       this.photos.set(p.sourceKey, {
         sourceKey: p.sourceKey,
         source: 'file',
