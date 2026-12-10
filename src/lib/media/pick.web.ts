@@ -5,9 +5,24 @@ import type { PreparedImage } from '@/lib/types';
 
 import { keepBlob } from './blob-store.web';
 
-import { fillMissingDates, localKey, MAX_PHOTOS_PER_PICK, MAX_SIDE, type PickResult } from './pick-common';
+import { fillMissingDates, localKey, MAX_PHOTOS_PER_PICK, MAX_SIDE, paperPhoto, THUMB_SIDE, type PickResult } from './pick-common';
 
-/** Reduce la foto en el navegador. Devuelve null si el navegador no sabe abrirla (p. ej. HEIC en Chrome). */
+async function encode(bitmap: ImageBitmap, side: number, quality: number): Promise<{ blob: Blob; w: number; h: number } | null> {
+  const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+  const w = Math.round(bitmap.width * scale);
+  const h = Math.round(bitmap.height * scale);
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, w, h);
+  const toBlob = (type: string) => new Promise<Blob | null>((r) => canvas.toBlob(r, type, quality));
+  // WebP si el navegador sabe generarlo; si no, JPEG.
+  let blob = await toBlob('image/webp');
+  if (!blob || blob.type !== 'image/webp') blob = await toBlob('image/jpeg');
+  return blob ? { blob, w, h } : null;
+}
+
+/** Reduce la foto en el navegador (copia + miniatura). Null si no sabe abrirla (p. ej. HEIC en Chrome). */
 async function prepare(file: File): Promise<PreparedImage | null> {
   let bitmap: ImageBitmap;
   try {
@@ -15,20 +30,21 @@ async function prepare(file: File): Promise<PreparedImage | null> {
   } catch {
     return null;
   }
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-  const w = Math.round(bitmap.width * scale);
-  const h = Math.round(bitmap.height * scale);
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, w, h);
-  bitmap.close();
-  const toBlob = (type: string) => new Promise<Blob | null>((r) => canvas.toBlob(r, type, 0.82));
-  // WebP si el navegador sabe generarlo; si no, JPEG.
-  let blob = await toBlob('image/webp');
-  if (!blob || blob.type !== 'image/webp') blob = await toBlob('image/jpeg');
-  if (!blob) return null;
-  return { uri: keepBlob(blob), mime: blob.type === 'image/webp' ? 'image/webp' : 'image/jpeg', width: w, height: h };
+  try {
+    const big = await encode(bitmap, MAX_SIDE, 0.82);
+    if (!big) return null;
+    const thumb = await encode(bitmap, THUMB_SIDE, 0.75);
+    return {
+      uri: keepBlob(big.blob),
+      mime: big.blob.type === 'image/webp' ? 'image/webp' : 'image/jpeg',
+      width: big.w,
+      height: big.h,
+      // Mismo formato que la grande (se suben con el mismo tipo).
+      thumbUri: thumb && thumb.blob.type === big.blob.type ? keepBlob(thumb.blob) : null,
+    };
+  } finally {
+    bitmap.close();
+  }
 }
 
 /** Abre el selector de fotos. Debe llamarse directamente desde un clic. */
@@ -72,6 +88,28 @@ export function pickPhotos(lookupCountry: (lat: number, lon: number) => string |
         }),
       );
       resolve({ photos: fillMissingDates(items), failed });
+    });
+    input.click();
+  });
+}
+
+/**
+ * Foto de una foto en papel. En el móvil abre la cámara; en el ordenador, el selector.
+ * Se ignoran la fecha y el GPS de la cámara (son de hoy y de casa, no del viaje).
+ */
+export function takePaperPhoto(): Promise<PickResult | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.setAttribute('capture', 'environment');
+    input.addEventListener('cancel', () => resolve(null));
+    input.addEventListener('change', async () => {
+      const file = input.files?.[0];
+      if (!file) return resolve(null);
+      const image = await prepare(file);
+      if (!image) return resolve({ photos: [], failed: [file.name] });
+      resolve({ photos: [paperPhoto(image)], failed: [] });
     });
     input.click();
   });

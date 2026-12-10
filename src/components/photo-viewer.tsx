@@ -45,6 +45,15 @@ export function PhotoViewer({
         <View style={styles.stage} pointerEvents="box-none">
           {photo.url ? (
             <Image source={{ uri: photo.url }} style={styles.big} resizeMode="contain" />
+          ) : photo.kind === 'place' ? (
+            <View style={{ alignItems: 'center', gap: space.sm }} pointerEvents="none">
+              <T v="hero" style={{ color: color.surface, fontSize: 48, lineHeight: 56 }}>
+                📍
+              </T>
+              <T v="title" style={{ color: color.surface, textAlign: 'center' }}>
+                {photo.label ?? 'Sitio sin foto'}
+              </T>
+            </View>
           ) : (
             <T v="body" style={{ color: color.surface, textAlign: 'center' }}>
               Esta foto no tiene imagen guardada.

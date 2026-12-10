@@ -1,21 +1,35 @@
+import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import TravelMap from '@/components/travel-map';
 import { countryName, loadCountryIndex, type CountryIndex } from '@/lib/geo/countries';
 import { suggestNeighbors } from '@/lib/geo/suggest';
 import { useLibrary } from '@/lib/library';
-import { Card, nf, Screen, T } from '@/ui/primitives';
+import type { Wish } from '@/lib/types';
+import { Button, Card, isActive, nf, Screen, T } from '@/ui/primitives';
 import { color, radius, space } from '@/ui/theme';
 
 const YEAR = new Intl.DateTimeFormat('es-ES', { year: 'numeric' });
 
 export default function DiscoverScreen() {
-  const { data } = useLibrary();
+  const { data, repo } = useLibrary();
+  const router = useRouter();
   const [index, setIndex] = useState<CountryIndex | null>(null);
+  const [wishes, setWishes] = useState<Wish[]>([]);
   useEffect(() => {
     loadCountryIndex().then(setIndex);
   }, []);
+  useEffect(() => {
+    let live = true;
+    repo.wishes().then(
+      (w) => live && setWishes(w),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [repo, data]);
 
   const visited = data.countries;
   const suggestions = useMemo(() => (index ? suggestNeighbors(visited, index.neighbors) : []), [index, visited]);
@@ -39,6 +53,34 @@ export default function DiscoverScreen() {
           dom={{ style: StyleSheet.absoluteFill, scrollEnabled: false }}
         />
       </View>
+
+      <T v="title" style={{ marginTop: space.lg }}>
+        Sitios pendientes
+      </T>
+      {wishes.length === 0 ? (
+        <T v="small">Aún no hay ninguno. En el mapa, pulsa «Añadir sitio pendiente» y marca un lugar al que queráis ir.</T>
+      ) : (
+        <View>
+          {wishes.map((w) => (
+            <Pressable
+              key={w.id}
+              accessibilityRole="button"
+              onPress={() => router.push({ pathname: '/', params: { deseo: w.id } })}
+              style={(s) => [styles.row, isActive(s) && { opacity: 0.7 }]}>
+              <View style={{ flex: 1 }}>
+                <T v="body">⚑ {w.title}</T>
+                {w.note ? (
+                  <T v="small" numberOfLines={2}>
+                    {w.note}
+                  </T>
+                ) : null}
+              </View>
+              <T v="small">Ver en el mapa ›</T>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {wishes.length === 0 && <Button label="Ir al mapa" kind="quiet" onPress={() => router.push('/')} />}
 
       {suggestions.length > 0 && (
         <>

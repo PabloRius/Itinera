@@ -58,7 +58,7 @@ export default function TripScreen() {
   }, [trip, heat]);
 
   const mapPhotos = useMemo<MapPhoto[]>(
-    () => photos.filter((p) => p.lat != null && p.id !== placing?.id).map((p) => ({ id: p.id, lat: p.lat!, lon: p.lon! })),
+    () => photos.filter((p) => p.lat != null && p.id !== placing?.id).map((p) => ({ id: p.id, lat: p.lat!, lon: p.lon!, t: p.takenAt })),
     [photos, placing],
   );
 
@@ -185,7 +185,7 @@ export default function TripScreen() {
 
         <View style={styles.facts}>
           <Fact value={`${days}`} label={days === 1 ? 'día' : 'días'} />
-          <Fact value={nf.format(trip.photoCount)} label="fotos" />
+          <Fact value={nf.format(trip.photoCount)} label={photos.some((p) => p.kind === 'place') ? 'fotos y sitios' : 'fotos'} />
           <Fact value={`${trip.countries.length || '—'}`} label={trip.countries.length === 1 ? 'país' : 'países'} />
         </View>
         {trip.countries.length > 0 && (
@@ -222,7 +222,20 @@ export default function TripScreen() {
             <View style={styles.grid}>
               {photos.map((p, i) => (
                 <Pressable key={p.id} onPress={() => setOpen(i)} style={(s) => [styles.tile, isActive(s) && { opacity: 0.85 }]}>
-                  {p.url ? <Image source={{ uri: p.url }} style={styles.tileImg} /> : <View style={[styles.tileImg, { backgroundColor: color.line }]} />}
+                  {p.thumbUrl || p.url ? (
+                    <Image source={{ uri: (p.thumbUrl ?? p.url)! }} style={styles.tileImg} />
+                  ) : p.kind === 'place' ? (
+                    <View style={[styles.tileImg, styles.placeImg]}>
+                      <T v="body" style={{ fontSize: 22 }}>
+                        📍
+                      </T>
+                      <T v="small" numberOfLines={2} style={{ textAlign: 'center', color: color.ink, fontWeight: '600' }}>
+                        {p.label ?? 'Sitio'}
+                      </T>
+                    </View>
+                  ) : (
+                    <View style={[styles.tileImg, { backgroundColor: color.line }]} />
+                  )}
                   {p.lat == null && (
                     <View style={styles.badge}>
                       <T v="small" style={{ color: color.surface, fontSize: 12, fontWeight: '600' }}>
@@ -234,7 +247,7 @@ export default function TripScreen() {
               ))}
             </View>
             <View style={styles.actions}>
-              <Button label="Añadir fotos" onPress={() => router.push({ pathname: '/viaje/nuevo', params: { viaje: trip.id } })} />
+              <Button label="Añadir fotos o sitios" onPress={() => router.push({ pathname: '/viaje/nuevo', params: { viaje: trip.id } })} />
             </View>
             <View style={{ marginTop: space.xl }}>
               <Button
@@ -259,7 +272,7 @@ export default function TripScreen() {
         photos={photos}
         index={open}
         onIndex={(i) => (setOpen(i), setSureDelete(null))}
-        caption={() => trip.title}
+        caption={(p) => (p.kind === 'place' ? `${p.label ?? 'Sitio'} · ${trip.title}` : trip.title)}
         onChangeDate={async (p, takenAt) => {
           await repo.setPhotoDate(p.id, takenAt);
           // Las fotos se reordenan por fecha: el visor sigue en la misma foto.
@@ -278,7 +291,7 @@ export default function TripScreen() {
             },
           },
           {
-            label: sureDelete === p.id ? '¿Seguro? Pulsa otra vez' : 'Borrar foto',
+            label: sureDelete === p.id ? '¿Seguro? Pulsa otra vez' : p.kind === 'place' ? 'Borrar sitio' : 'Borrar foto',
             kind: sureDelete === p.id ? 'danger' : 'quiet',
             onPress: () =>
               sureDelete === p.id
@@ -337,6 +350,7 @@ const styles = StyleSheet.create({
   },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.md },
   tile: { width: 132, height: 132, borderRadius: radius.md, overflow: 'hidden' },
+  placeImg: { backgroundColor: color.surface, borderWidth: 1, borderColor: color.line, justifyContent: 'center', alignItems: 'center', padding: 4, gap: 2 },
   tileImg: { width: '100%', height: '100%' },
   badge: { position: 'absolute', left: 6, bottom: 6, backgroundColor: color.accent, borderRadius: radius.sm, paddingHorizontal: 6, paddingVertical: 2 },
 });

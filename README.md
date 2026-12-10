@@ -30,7 +30,8 @@ Para el iPhone: `npm start`, abre la app **Expo Go** y escanea el QR.
 1. Crea un proyecto gratuito en [supabase.com](https://supabase.com) (región UE, p. ej. Frankfurt).
 2. **SQL Editor** → pega y ejecuta, en orden, las migraciones de [`supabase/migrations/`](supabase/migrations/):
    `20261210000000_init.sql`, `20261211000000_trip_photos.sql` (crea también el bucket privado `photos`)
-   y `20261212000000_manual_dates.sql`.
+   `20261212000000_manual_dates.sql` y `20261213000000_wishes_places_thumbs.sql` (sitios pendientes,
+   sitios sin foto, miniaturas y calor por fechas).
 3. **Authentication → Sign In / Providers**:
    - Email: activado. **Desactiva «Allow new users to sign up»** (la app es solo por invitación).
    - Ajusta la longitud del OTP a 6 dígitos y la caducidad a 10 minutos.

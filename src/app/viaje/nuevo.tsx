@@ -9,13 +9,18 @@ import TravelMap, { type MapFocus } from '@/components/travel-map';
 import { countryName, createCountryLookup, loadCountryIndex } from '@/lib/geo/countries';
 import { placeName } from '@/lib/geo/nominatim';
 import { useLibrary } from '@/lib/library';
-import { pickPhotos } from '@/lib/media/pick';
+import { pickPhotos, takePaperPhoto } from '@/lib/media/pick';
+import { newPlace } from '@/lib/media/pick-common';
 import { formatDateRange } from '@/lib/trips/build';
-import { dayRange, toDayKey } from '@/lib/trips/dates';
+import { dayRange, startOfDay, toDayKey } from '@/lib/trips/dates';
 import type { MapPhoto, NewPhoto } from '@/lib/types';
-import { Button, isActive, T } from '@/ui/primitives';
 import { errorText } from '@/lib/errors';
+import { Button, isActive, T } from '@/ui/primitives';
 import { color, radius, space } from '@/ui/theme';
+
+const NOON = 12 * 3_600_000;
+/** Fuera del componente: solo se llama al pulsar, nunca al pintar. */
+const now = () => Date.now();
 
 type Lookup = (lat: number, lon: number) => string | null;
 
@@ -36,6 +41,9 @@ export default function NewTripScreen() {
   const [selected, setSelected] = useState<string | null>(null);
   const [placing, setPlacing] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ lat: number; lon: number } | null>(null);
+  /** Nombre de un sitio sin foto mientras se marca, y el que propone el buscador. */
+  const [label, setLabel] = useState('');
+  const [labelHint, setLabelHint] = useState('');
   const [focus, setFocus] = useState<MapFocus | null>(null);
   const [saving, setSaving] = useState<number | null>(null);
   /** Fechas puestas a mano; null = las de las fotos. */
@@ -72,12 +80,72 @@ export default function NewTripScreen() {
     setFailed(res.failed);
   };
 
+  /** Fecha para lo que no la trae: la del viaje (o hoy, si aún no hay ninguna). */
+  const tripDay = () => {
+    if (existing) return existing.startAt + 12 * 3_600_000;
+    const range = dates ? dayRange(dates.from, dates.to) : null;
+    if (range) return range.startAt + NOON;
+    const known = photos.find((p) => p.dateKnown);
+    return known ? known.takenAt : startOfDay(now()) + NOON;
+  };
+
+  /** Si nada trae fecha, se piden las del viaje (empiezan en hoy). */
+  const askDatesIfNeeded = () => {
+    if (!existing && !dates && !photos.some((p) => p.dateKnown)) {
+      const today = toDayKey(now());
+      setDates({ from: today, to: today });
+    }
+  };
+
+  const addPlace = () => {
+    setError(null);
+    const p = newPlace(tripDay());
+    askDatesIfNeeded();
+    setPhotos((ps) => [...ps, p]);
+    startPlacing(p);
+  };
+
+  const paper = async () => {
+    setError(null);
+    try {
+      const res = await takePaperPhoto();
+      if (!res) return;
+      setFailed(res.failed);
+      const p = res.photos[0];
+      if (!p) return;
+      const dated = { ...p, takenAt: tripDay() };
+      askDatesIfNeeded();
+      setPhotos((ps) => [...ps, dated]);
+      startPlacing(dated);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const placingPhoto = photos.find((p) => p.key === placing);
   const update = (key: string, patch: Partial<NewPhoto>) => setPhotos((ps) => ps.map((p) => (p.key === key ? { ...p, ...patch } : p)));
 
   const startPlacing = (p: NewPhoto) => {
     setPlacing(p.key);
     setSelected(p.key);
     setDraft(p.lat != null ? { lat: p.lat, lon: p.lon! } : null);
+    setLabel(p.label ?? '');
+    setLabelHint('');
+  };
+
+  /** Al marcar un sitio sin foto se propone su nombre (pueblo, monumento…). */
+  const pickDraft = (pt: { lat: number; lon: number }, name?: string) => {
+    setDraft(pt);
+    if (placingPhoto?.kind !== 'place') return;
+    setLabelHint(name ?? '');
+    if (!name) placeName([pt]).then((n) => n && setLabelHint(n), () => undefined);
+  };
+
+  const cancelPlacing = () => {
+    // Un sitio recién creado sin lugar no sirve de nada: se quita.
+    if (placingPhoto?.kind === 'place' && placingPhoto.lat == null) setPhotos((ps) => ps.filter((x) => x.key !== placingPhoto.key));
+    setPlacing(null);
+    setDraft(null);
   };
 
   const confirmPlace = () => {
@@ -87,6 +155,7 @@ export default function NewTripScreen() {
       lon: draft.lon,
       country: lookup?.(draft.lat, draft.lon) ?? null,
       locationSource: 'manual',
+      ...(placingPhoto?.kind === 'place' ? { label: label.trim() || labelHint || 'Sitio' } : {}),
     });
     setPlacing(null);
     setDraft(null);
@@ -98,8 +167,9 @@ export default function NewTripScreen() {
     try {
       let id = existingId;
       const range = dates ? dayRange(dates.from, dates.to) : null;
-      // Las fotos sin fecha toman el primer día del viaje que se ha puesto a mano.
-      const toSave = range ? photos.map((p) => (p.dateKnown ? p : { ...p, takenAt: range.startAt + 12 * 3_600_000 })) : photos;
+      // Lo que no trae fecha toma el primer día del viaje (el puesto a mano, o el del viaje existente).
+      const base = range ? range.startAt : existing ? existing.startAt : null;
+      const toSave = base != null ? photos.map((p) => (p.dateKnown ? p : { ...p, takenAt: base + 12 * 3_600_000 })) : photos;
       if (id) await repo.addTripPhotos(id, toSave, setSaving);
       else id = await repo.createTrip(title.trim() || suggested || '', toSave, setSaving, range);
       await reload();
@@ -111,12 +181,10 @@ export default function NewTripScreen() {
   };
 
   const mapPhotos = useMemo<MapPhoto[]>(
-    () => photos.filter((p) => p.lat != null && p.key !== placing).map((p) => ({ id: p.key, lat: p.lat!, lon: p.lon! })),
+    () => photos.filter((p) => p.lat != null && p.key !== placing).map((p) => ({ id: p.key, lat: p.lat!, lon: p.lon!, t: p.takenAt })),
     [photos, placing],
   );
 
-  const located = photos.filter((p) => p.lat != null).length;
-  const placingPhoto = photos.find((p) => p.key === placing);
   const photoRange = photos.length ? { from: toDayKey(photos[0].takenAt), to: toDayKey(photos[photos.length - 1].takenAt) } : null;
   const shownRange = dates ? dayRange(dates.from, dates.to) : null;
   const datesText = shownRange
@@ -124,7 +192,11 @@ export default function NewTripScreen() {
     : photos.length
       ? formatDateRange(photos[0].takenAt, photos[photos.length - 1].takenAt)
       : null;
-  const undated = photos.filter((p) => !p.dateKnown).length;
+  const pictures = photos.filter((p) => p.kind !== 'place');
+  const places = photos.length - pictures.length;
+  const undated = pictures.filter((p) => !p.dateKnown).length;
+  const anyDated = photos.some((p) => p.dateKnown);
+  const located = pictures.filter((p) => p.lat != null).length;
 
   const map = (
     <View style={[styles.map, wide ? styles.mapWide : { height: placing ? 380 : 300 }]}>
@@ -136,7 +208,7 @@ export default function NewTripScreen() {
         fitPhotos={!focus}
         focus={focus}
         picking={placing != null}
-        onPress={(p) => placing && setDraft(p)}
+        onPress={(p) => placing && pickDraft(p)}
         onPhotoGroup={(g) => {
           if (g.ids.length === 1) setSelected(g.ids[0]);
           else setFocus({ lat: g.lat, lon: g.lon, zoom: Math.min(17, g.expandZoom + 0.5) });
@@ -146,7 +218,11 @@ export default function NewTripScreen() {
       {placing && (
         <View style={styles.hint} pointerEvents="none">
           <T v="small" style={{ color: color.surface, fontWeight: '600' }}>
-            {draft ? 'Puedes tocar otra vez para afinar' : 'Toca en el mapa dónde se hizo la foto'}
+            {draft
+              ? 'Puedes tocar otra vez para afinar'
+              : placingPhoto?.kind === 'place'
+                ? 'Toca en el mapa el sitio'
+                : 'Toca en el mapa dónde se hizo la foto'}
           </T>
         </View>
       )}
@@ -159,28 +235,41 @@ export default function NewTripScreen() {
       <ScrollView
         style={wide ? styles.sideWide : styles.side}
         contentContainerStyle={{ padding: space.xl, gap: space.lg, paddingTop: wide ? insets.top + 64 : space.xl, paddingBottom: insets.bottom + 40 }}>
-        <T v="title">{existing ? `Añadir fotos a «${existing.title}»` : 'Nuevo viaje'}</T>
+        <T v="title">{existing ? `Añadir a «${existing.title}»` : 'Nuevo viaje'}</T>
 
         {placingPhoto ? (
           <View style={styles.panel}>
             <View style={{ flexDirection: 'row', gap: space.md, alignItems: 'center' }}>
               {placingPhoto.image && <Image source={{ uri: placingPhoto.image.uri }} style={styles.placingThumb} />}
               <View style={{ flex: 1 }}>
-                <T v="heading">¿Dónde se hizo?</T>
+                <T v="heading">{placingPhoto.kind === 'place' ? '¿Qué sitio fue?' : '¿Dónde se hizo?'}</T>
                 <T v="small">Toca el punto exacto en el mapa (acerca con dos dedos o la rueda) o búscalo por su nombre.</T>
               </View>
             </View>
             <PlaceSearch
               onPick={(r) => {
-                setDraft({ lat: r.lat, lon: r.lon });
+                pickDraft({ lat: r.lat, lon: r.lon }, r.name);
                 setFocus({ lat: r.lat, lon: r.lon, zoom: 14 });
               }}
             />
+            {placingPhoto.kind === 'place' && (
+              <View style={{ gap: space.xs }}>
+                <T v="label">Nombre del sitio</T>
+                <TextInput
+                  style={styles.titleInput}
+                  value={label}
+                  onChangeText={setLabel}
+                  placeholder={labelHint || 'Por ejemplo: Playa de la Concha'}
+                  placeholderTextColor={color.inkFaint}
+                  maxLength={120}
+                />
+              </View>
+            )}
             <View style={styles.actions}>
               <Button label="Guardar este lugar" onPress={confirmPlace} disabled={!draft} />
-              <Button label="Cancelar" kind="quiet" onPress={() => (setPlacing(null), setDraft(null))} />
+              <Button label="Cancelar" kind="quiet" onPress={cancelPlacing} />
             </View>
-            {placingPhoto.lat != null && (
+            {placingPhoto.lat != null && placingPhoto.kind !== 'place' && (
               <Button
                 label="Dejarla sin lugar"
                 kind="quiet"
@@ -201,6 +290,18 @@ export default function NewTripScreen() {
             <View style={styles.actions}>
               <Button label="Elegir fotos" onPress={choose} />
             </View>
+            <T v="small" style={{ marginTop: space.md }}>
+              ¿Un viaje de antes de las cámaras digitales?
+            </T>
+            <View style={styles.actions}>
+              <Button label="Foto de una foto en papel" kind="quiet" onPress={paper} />
+              <Button label="Marcar sitios sin foto" kind="quiet" onPress={addPlace} />
+            </View>
+            {error && (
+              <T v="small" style={{ color: color.danger }}>
+                {error}
+              </T>
+            )}
           </View>
         ) : (
           <>
@@ -222,7 +323,7 @@ export default function NewTripScreen() {
                   <T v="label">Fechas del viaje</T>
                   <DateField label="Desde" value={dates.from} onChange={(from) => setDates({ ...dates, from })} />
                   <DateField label="Hasta" value={dates.to} onChange={(to) => setDates({ ...dates, to })} />
-                  <Button label="Usar las fechas de las fotos" kind="quiet" onPress={() => setDates(null)} />
+                  {anyDated && <Button label="Usar las fechas de las fotos" kind="quiet" onPress={() => setDates(null)} />}
                 </View>
               ) : (
                 <View style={styles.datesRow}>
@@ -235,7 +336,8 @@ export default function NewTripScreen() {
                 </View>
               ))}
             <T v="small">
-              {photos.length} {photos.length === 1 ? 'foto' : 'fotos'} · {located} con lugar
+              {pictures.length} {pictures.length === 1 ? 'foto' : 'fotos'} · {located} con lugar
+              {places > 0 ? ` · ${places} ${places === 1 ? 'sitio' : 'sitios'} sin foto` : ''}
               {!dates && !existing ? ' · fechas sacadas de las fotos' : ''}
             </T>
             {undated > 0 && (
@@ -244,9 +346,9 @@ export default function NewTripScreen() {
                 cambiarla luego, al abrir la foto.
               </T>
             )}
-            {located < photos.length && (
+            {located < pictures.length && (
               <T v="small" style={{ color: color.accent }}>
-                {photos.length - located === 1 ? 'Una foto no trae' : `${photos.length - located} fotos no traen`} ubicación: pulsa
+                {pictures.length - located === 1 ? 'Una foto no trae' : `${pictures.length - located} fotos no traen`} ubicación: pulsa
                 «Ubicar» para marcarla en el mapa. También pueden quedarse sin lugar.
               </T>
             )}
@@ -273,6 +375,8 @@ export default function NewTripScreen() {
             </View>
             <View style={styles.actions}>
               <Button label="Añadir más fotos" kind="quiet" onPress={choose} />
+              <Button label="Foto en papel" kind="quiet" onPress={paper} />
+              <Button label="Añadir un sitio" kind="quiet" onPress={addPlace} />
             </View>
             {error && (
               <T v="small" style={{ color: color.danger }}>
@@ -309,7 +413,16 @@ function PhotoTile({
     <View style={[styles.tile, selected && styles.tileSelected]}>
       <Pressable onPress={onPress} accessibilityLabel={photo.name}>
         {photo.image ? (
-          <Image source={{ uri: photo.image.uri }} style={styles.tileImg} />
+          <Image source={{ uri: photo.image.thumbUri ?? photo.image.uri }} style={styles.tileImg} />
+        ) : photo.kind === 'place' ? (
+          <View style={[styles.tileImg, styles.placeImg]}>
+            <T v="body" style={{ fontSize: 22 }}>
+              📍
+            </T>
+            <T v="small" numberOfLines={2} style={{ textAlign: 'center', color: color.ink, fontWeight: '600' }}>
+              {photo.label ?? 'Sitio'}
+            </T>
+          </View>
         ) : (
           <View style={[styles.tileImg, styles.noImg]}>
             <T v="small" numberOfLines={2} style={{ textAlign: 'center' }}>
@@ -320,7 +433,7 @@ function PhotoTile({
       </Pressable>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Quitar foto"
+        accessibilityLabel={photo.kind === 'place' ? 'Quitar sitio' : 'Quitar foto'}
         onPress={onRemove}
         style={(s) => [styles.remove, isActive(s) && { opacity: 0.8 }]}>
         <T v="small" style={{ color: color.surface, fontWeight: '700', lineHeight: 16 }}>
@@ -370,6 +483,7 @@ const styles = StyleSheet.create({
   tile: { width: 118, borderRadius: radius.md, overflow: 'hidden', backgroundColor: color.surface, borderWidth: 2, borderColor: 'transparent' },
   tileSelected: { borderColor: color.accent },
   tileImg: { width: '100%', height: 96 },
+  placeImg: { backgroundColor: color.paper, justifyContent: 'center', alignItems: 'center', padding: space.xs, gap: 2 },
   noImg: { backgroundColor: color.line, justifyContent: 'center', padding: space.xs },
   tileFoot: { paddingVertical: 6, paddingHorizontal: space.sm, alignItems: 'center' },
   tileFootTodo: { backgroundColor: color.accent },

@@ -1,7 +1,10 @@
-import type { NewPhoto } from '@/lib/types';
+import { hashKey } from '@/lib/import/parse';
+import type { NewPhoto, PreparedImage } from '@/lib/types';
 
 /** Lado mayor de la copia guardada: suficiente para verla a pantalla completa en un móvil. */
 export const MAX_SIDE = 1600;
+/** Lado mayor de la miniatura de listas y paneles. */
+export const THUMB_SIDE = 400;
 /** Unas pocas fotos por viaje: límite para que nadie suba un carrete entero por error. */
 export const MAX_PHOTOS_PER_PICK = 40;
 
@@ -25,3 +28,37 @@ export function fillMissingDates<T extends { takenAt: number | null }>(items: T[
 
 let seq = 0;
 export const localKey = () => `p${Date.now().toString(36)}${(++seq).toString(36)}`;
+
+/** Foto de una foto en papel: sin fecha ni lugar (se ponen a mano o toman los del viaje). */
+export function paperPhoto(image: PreparedImage): NewPhoto {
+  return {
+    key: localKey(),
+    sourceKey: hashKey(`papel|${Date.now()}|${Math.random()}`),
+    name: 'Foto en papel',
+    takenAt: Date.now(),
+    dateKnown: false,
+    lat: null,
+    lon: null,
+    country: null,
+    locationSource: null,
+    image,
+  };
+}
+
+/** Sitio sin foto (viajes de antes de las cámaras digitales): solo nombre, lugar y fecha. */
+export function newPlace(takenAt: number): NewPhoto {
+  return {
+    key: localKey(),
+    sourceKey: hashKey(`sitio|${Date.now()}|${Math.random()}`),
+    name: 'Sitio',
+    takenAt,
+    dateKnown: false,
+    lat: null,
+    lon: null,
+    country: null,
+    locationSource: null,
+    image: null,
+    kind: 'place',
+    label: null,
+  };
+}

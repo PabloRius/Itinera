@@ -46,7 +46,14 @@
         }
       ],
       "expo-secure-store",
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Itinera usa tus fotos para crear viajes y situarlos en el mapa.",
+          "cameraPermission": "Itinera usa la cámara para fotografiar fotos en papel de viajes antiguos."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

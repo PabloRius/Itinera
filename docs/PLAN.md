@@ -155,15 +155,29 @@ Gmail; en web es directo, en Expo Go requiere algo más de configuración de red
 - [x] Visor de fotos con flechas, compartido entre el mapa y la ficha del viaje
 - [x] Fechas a mano para viajes y fotos (por defecto, las de los metadatos)
 
-**Siguiente, tras el primer feedback**
+**Cuarta iteración**
+- [x] Sitios pendientes: chinchetas de «queremos ir» con nota, sobre el mapa de calor
+- [x] Filtro por años / décadas en el mapa
+- [x] Viajes sin fotos digitales: sitios marcados a mano y fotos de fotos en papel
+- [x] Miniaturas ligeras para que listas y paneles carguen rápido
+
+**Próximos pasos (después de la cuarta iteración)**
+- Recorrido del viaje: línea que une las fotos por orden de fecha en la ficha
+- Colores por viaje: resaltar en el mapa los puntos del viaje elegido
+- Vista «Lugares»: zonas con cuántas veces habéis ido y todas sus fotos
+- Ubicar más rápido: «mismo sitio que la anterior» y arrastrar un punto para corregirlo
+- Biblioteca compartida: otra persona (p. ej. el padre) ve y edita los mismos viajes
+- Fotos HEIC del iPhone en la web (convertirlas en el navegador antes de subirlas)
+- Web instalable como app (PWA), **como solución temporal** hasta publicar en la App Store
+- Evitar la pausa de Supabase por inactividad (una visita automática gratuita al día)
+
+**Ideas sin fecha**
 - Editar viajes: renombrar, unir dos, partir uno, descartar (escapadas de un día, etc.)
 - Fijar la casa a mano y soportar varias casas a lo largo de los años
-- Filtro por años / década en el mapa
 - Vídeos (su GPS va en metadatos QuickTime, no en EXIF)
 - Importación en segundo plano en iOS (fototecas de 100.000+ fotos)
 
 **Más adelante**
-- Marcar un rincón sugerido como «ya visto» o «nos interesa» (lista de deseos)
 - Compartir un viaje o el mapa con la familia (solo lectura)
 - Sugerencias más ricas: por clima/época, por parecido con viajes favoritos
 - Publicación en App Store (EAS Build + cuenta de Apple)

@@ -1,10 +1,10 @@
 import { buildTrips, heatPoints, mergeTrips, summarizeTrip, tripTitle } from '@/lib/trips/build';
 import { readImageBytes } from '@/lib/media/bytes';
-import type { BBox, MapPhoto, NewPhoto, PhotoMeta, Trip, TripPhoto } from '@/lib/types';
+import type { BBox, MapPhoto, NewPhoto, PhotoMeta, Trip, TripPhoto, Wish } from '@/lib/types';
 
 import type { LibraryRepo, LibrarySnapshot, TripDates, VisitedCountry } from './repo';
 
-type StoredPhoto = PhotoMeta & { id: string; tripId: string | null; url: string | null };
+type StoredPhoto = PhotoMeta & { id: string; tripId: string | null; url: string | null; thumbUrl?: string | null; kind?: 'photo' | 'place'; label?: string | null };
 type ManualTrip = { id: string; title: string; dates: TripDates | null };
 
 /** Repositorio en memoria: modo ejemplo, sin cuenta ni servidor. Se pierde al recargar. */
@@ -13,6 +13,7 @@ export class MemoryRepo implements LibraryRepo {
   private photos = new Map<string, StoredPhoto>();
   private manual = new Map<string, ManualTrip>();
   private seq = 0;
+  private wishList: Wish[] = [];
 
   constructor(seed: PhotoMeta[] = []) {
     for (const p of seed) this.photos.set(p.sourceKey, { ...p, id: String(++this.seq), tripId: null, url: null });
@@ -36,7 +37,10 @@ export class MemoryRepo implements LibraryRepo {
         ...(m.dates ?? {}),
         manual: true,
         manualDates: m.dates != null,
-        coverUrl: photos.find((p) => p.url)?.url ?? null,
+        coverUrl: (() => {
+          const c = photos.find((p) => p.url);
+          return c ? (c.thumbUrl ?? c.url) : null;
+        })(),
       };
     });
   }
@@ -55,14 +59,21 @@ export class MemoryRepo implements LibraryRepo {
     // En memoria los viajes se calculan al cargar.
   }
 
-  async heatBetween(startAt: number, endAt: number) {
-    return heatPoints([...this.photos.values()].filter((p) => p.takenAt >= startAt && p.takenAt <= endAt));
+  async heatBetween(startAt: number, endAt: number, cell?: number) {
+    return heatPoints([...this.photos.values()].filter((p) => p.takenAt >= startAt && p.takenAt <= endAt), cell);
   }
 
-  async heatIn(box: BBox) {
+  async heatIn(box: BBox, range?: { from: number; to: number } | null) {
     return heatPoints(
       [...this.photos.values()].filter(
-        (p) => p.lat != null && p.lon != null && p.lat >= box.south && p.lat <= box.north && p.lon >= box.west && p.lon <= box.east,
+        (p) =>
+          p.lat != null &&
+          p.lon != null &&
+          p.lat >= box.south &&
+          p.lat <= box.north &&
+          p.lon >= box.west &&
+          p.lon <= box.east &&
+          (!range || (p.takenAt >= range.from && p.takenAt <= range.to)),
       ),
       0.0005,
     );
@@ -90,6 +101,9 @@ export class MemoryRepo implements LibraryRepo {
         id: String(++this.seq),
         tripId,
         url: p.image?.uri ?? null,
+        thumbUrl: p.image?.thumbUri ?? null,
+        kind: p.kind ?? 'photo',
+        label: p.label ?? null,
       });
       onProgress?.(++done);
     }
@@ -105,7 +119,7 @@ export class MemoryRepo implements LibraryRepo {
   async mapPhotos(): Promise<MapPhoto[]> {
     return [...this.photos.values()]
       .filter((p) => p.tripId != null && p.lat != null && p.lon != null)
-      .map((p) => ({ id: p.id, lat: p.lat!, lon: p.lon! }));
+      .map((p) => ({ id: p.id, lat: p.lat!, lon: p.lon!, t: p.takenAt }));
   }
 
   async photosByIds(ids: string[]): Promise<TripPhoto[]> {
@@ -114,6 +128,24 @@ export class MemoryRepo implements LibraryRepo {
       .filter((p) => want.has(p.id))
       .sort((a, b) => a.takenAt - b.takenAt)
       .map(toTripPhoto);
+  }
+
+  async wishes() {
+    return [...this.wishList];
+  }
+
+  async addWish(w: { title: string; note: string | null; lat: number; lon: number }) {
+    const wish: Wish = { id: `w${++this.seq}`, title: w.title.trim(), note: w.note?.trim() || null, lat: w.lat, lon: w.lon, createdAt: Date.now() };
+    this.wishList = [wish, ...this.wishList];
+    return wish;
+  }
+
+  async updateWish(id: string, patch: { title?: string; note?: string | null; lat?: number; lon?: number }) {
+    this.wishList = this.wishList.map((w) => (w.id === id ? { ...w, ...patch, title: (patch.title ?? w.title).trim() } : w));
+  }
+
+  async deleteWish(id: string) {
+    this.wishList = this.wishList.filter((w) => w.id !== id);
   }
 
   async setTripDates(tripId: string, dates: TripDates | null) {
@@ -157,6 +189,7 @@ export class MemoryRepo implements LibraryRepo {
   async clear() {
     this.photos.clear();
     this.manual.clear();
+    this.wishList = [];
   }
 }
 
@@ -168,6 +201,9 @@ const toTripPhoto = (p: StoredPhoto): TripPhoto => ({
   lon: p.lon,
   country: p.country,
   url: p.url,
+  thumbUrl: p.thumbUrl ?? null,
+  kind: p.kind ?? 'photo',
+  label: p.label ?? null,
 });
 
 export function snapshotFrom(photos: PhotoMeta[]): LibrarySnapshot {

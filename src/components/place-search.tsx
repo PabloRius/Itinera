@@ -72,6 +72,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: space.sm },
   input: {
     flex: 1,
+    minWidth: 0,
     backgroundColor: color.surface,
     borderWidth: 1,
     borderColor: color.line,

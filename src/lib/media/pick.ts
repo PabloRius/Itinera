@@ -1,10 +1,10 @@
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
-import { launchImageLibraryAsync } from 'expo-image-picker';
+import { launchCameraAsync, launchImageLibraryAsync, requestCameraPermissionsAsync } from 'expo-image-picker';
 
 import { hashKey, validCoords } from '@/lib/import/parse';
 import type { PreparedImage } from '@/lib/types';
 
-import { fillMissingDates, localKey, MAX_PHOTOS_PER_PICK, MAX_SIDE, parseExifDate, type PickResult } from './pick-common';
+import { fillMissingDates, localKey, MAX_PHOTOS_PER_PICK, MAX_SIDE, paperPhoto, parseExifDate, THUMB_SIDE, type PickResult } from './pick-common';
 
 type Exif = Record<string, unknown>;
 
@@ -27,14 +27,19 @@ function readDate(exif: Exif | null | undefined): number | null {
   return parseExifDate(e.DateTimeOriginal) ?? parseExifDate(e.DateTimeDigitized) ?? parseExifDate(exif.DateTime);
 }
 
+async function resized(uri: string, width: number, height: number, side: number, compress: number) {
+  const scale = Math.min(1, side / Math.max(width, height));
+  const ctx = ImageManipulator.manipulate(uri);
+  if (scale < 1) ctx.resize({ width: Math.round(width * scale) });
+  const img = await ctx.renderAsync();
+  return img.saveAsync({ format: SaveFormat.JPEG, compress });
+}
+
 async function prepare(uri: string, width: number, height: number): Promise<PreparedImage | null> {
   try {
-    const scale = Math.min(1, MAX_SIDE / Math.max(width, height));
-    const ctx = ImageManipulator.manipulate(uri);
-    if (scale < 1) ctx.resize({ width: Math.round(width * scale) });
-    const img = await ctx.renderAsync();
-    const out = await img.saveAsync({ format: SaveFormat.JPEG, compress: 0.8 });
-    return { uri: out.uri, mime: 'image/jpeg', width: out.width, height: out.height };
+    const big = await resized(uri, width, height, MAX_SIDE, 0.8);
+    const thumb = await resized(uri, width, height, THUMB_SIDE, 0.7).catch(() => null);
+    return { uri: big.uri, mime: 'image/jpeg', width: big.width, height: big.height, thumbUri: thumb?.uri ?? null };
   } catch {
     return null;
   }
@@ -70,4 +75,19 @@ export async function pickPhotos(lookupCountry: (lat: number, lon: number) => st
     }),
   );
   return { photos: fillMissingDates(items), failed };
+}
+
+/**
+ * Foto de una foto en papel con la cámara. Se ignoran la fecha y el GPS de la cámara
+ * (son de hoy y de casa, no del viaje): se ponen a mano.
+ */
+export async function takePaperPhoto(): Promise<PickResult | null> {
+  const perm = await requestCameraPermissionsAsync();
+  if (!perm.granted) throw new Error('Hace falta permiso para usar la cámara (Ajustes → Itinera → Cámara).');
+  const res = await launchCameraAsync({ mediaTypes: ['images'], quality: 1, exif: false });
+  if (res.canceled || res.assets.length === 0) return null;
+  const a = res.assets[0];
+  const image = await prepare(a.uri, a.width, a.height);
+  if (!image) return { photos: [], failed: ['foto'] };
+  return { photos: [paperPhoto(image)], failed: [] };
 }

@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { hashKey } from '@/lib/import/parse';
 import { readImageBytes } from '@/lib/media/bytes';
 import { buildTrips, dropOverlapping, summarizeTrip, tripTitle } from '@/lib/trips/build';
-import type { BBox, HeatPoint, MapPhoto, NewPhoto, PhotoMeta, Trip, TripPhoto } from '@/lib/types';
+import type { BBox, HeatPoint, MapPhoto, NewPhoto, PhotoMeta, Trip, TripPhoto, Wish } from '@/lib/types';
 
 import type { LibraryRepo, LibrarySnapshot, TripDates } from './repo';
 
@@ -35,7 +35,20 @@ type PhotoRow = {
   lon: number | null;
   country: string | null;
   storage_path: string | null;
+  source: string;
+  label?: string | null;
+  thumb_path?: string | null;
 };
+
+type WishRow = { id: number; title: string; note: string | null; lat: number; lon: number; created_at: string };
+const toWish = (r: WishRow): Wish => ({ id: String(r.id), title: r.title, note: r.note, lat: r.lat, lon: r.lon, createdAt: Date.parse(r.created_at) });
+
+/** Columnas de una foto para enseñarla. '*' para no romper si falta alguna migración nueva. */
+const PHOTO_COLS = '*';
+
+/** Rutas de archivos (copia y miniatura) de unas filas de fotos. */
+const filesOf = (rows: { storage_path?: string | null; thumb_path?: string | null }[]) =>
+  rows.flatMap((r) => [r.storage_path, r.thumb_path].filter((x): x is string => !!x));
 
 export class SupabaseRepo implements LibraryRepo {
   readonly kind = 'supabase' as const;
@@ -67,7 +80,7 @@ export class SupabaseRepo implements LibraryRepo {
       this.db.rpc('photo_stats').single(),
       this.db
         .from('photos')
-        .select('trip_id, storage_path')
+        .select('*')
         .not('trip_id', 'is', null)
         .not('storage_path', 'is', null)
         .order('taken_at'),
@@ -76,8 +89,8 @@ export class SupabaseRepo implements LibraryRepo {
 
     // Portada = primera foto guardada de cada viaje manual.
     const coverPath = new Map<string, string>();
-    for (const c of covers.data as { trip_id: string; storage_path: string }[]) {
-      if (!coverPath.has(c.trip_id)) coverPath.set(c.trip_id, c.storage_path);
+    for (const c of covers.data as { trip_id: string; storage_path: string; thumb_path?: string | null }[]) {
+      if (!coverPath.has(c.trip_id)) coverPath.set(c.trip_id, c.thumb_path ?? c.storage_path);
     }
     const signed = await this.sign([...coverPath.values()]);
 
@@ -190,9 +203,9 @@ export class SupabaseRepo implements LibraryRepo {
     }
   }
 
-  async heatBetween(startAt: number, endAt: number): Promise<HeatPoint[]> {
+  async heatBetween(startAt: number, endAt: number, cell = 0.002): Promise<HeatPoint[]> {
     const { data, error } = await this.db.rpc('heat_points', {
-      cell: 0.002,
+      cell,
       from_ts: new Date(startAt).toISOString(),
       to_ts: new Date(endAt).toISOString(),
     });
@@ -200,8 +213,9 @@ export class SupabaseRepo implements LibraryRepo {
     return data as HeatPoint[];
   }
 
-  async heatIn(box: BBox): Promise<HeatPoint[]> {
-    const { data, error } = await this.db.rpc('heat_in_box', box);
+  async heatIn(box: BBox, range?: { from: number; to: number } | null): Promise<HeatPoint[]> {
+    const args = range ? { ...box, from_ts: new Date(range.from).toISOString(), to_ts: new Date(range.to).toISOString() } : box;
+    const { data, error } = await this.db.rpc('heat_in_box', args);
     if (error) throw error;
     return data as HeatPoint[];
   }
@@ -252,35 +266,55 @@ export class SupabaseRepo implements LibraryRepo {
     }
   }
 
+  private async upload(path: string, uri: string, mime: string) {
+    const bytes = await readImageBytes(uri);
+    const up = await this.db.storage.from(BUCKET).upload(path, bytes, { contentType: mime, upsert: false });
+    if (up.error) throw up.error;
+  }
+
   private async savePhotos(uid: string, tripId: string, photos: NewPhoto[], onSaved: () => void) {
     for (const p of photos) {
+      const uploaded: string[] = [];
       let path: string | null = null;
-      if (p.image) {
-        path = `${uid}/${tripId}/${hashKey(`${p.sourceKey}|${Date.now()}|${Math.random()}`)}.${p.image.mime === 'image/webp' ? 'webp' : 'jpg'}`;
-        const bytes = await readImageBytes(p.image.uri);
-        const up = await this.db.storage.from(BUCKET).upload(path, bytes, { contentType: p.image.mime, upsert: false });
-        if (up.error) throw up.error;
-      }
-      const { error } = await this.db.from('photos').upsert(
-        {
-          source: 'file',
-          source_key: p.sourceKey,
-          taken_at: new Date(p.takenAt).toISOString(),
-          lat: p.lat,
-          lon: p.lon,
-          country: p.country,
-          trip_id: tripId,
-          storage_path: path,
-          location_source: p.locationSource,
-          width: p.image?.width ?? null,
-          height: p.image?.height ?? null,
-        },
-        // Si ya estaba (importación masiva), se asocia al viaje y gana la versión nueva.
-        { onConflict: 'user_id,source_key' },
-      );
-      if (error) {
-        if (path) await this.db.storage.from(BUCKET).remove([path]);
-        throw error;
+      let thumb: string | null = null;
+      try {
+        if (p.image) {
+          const base = `${uid}/${tripId}/${hashKey(`${p.sourceKey}|${Date.now()}|${Math.random()}`)}`;
+          const ext = p.image.mime === 'image/webp' ? 'webp' : 'jpg';
+          path = `${base}.${ext}`;
+          await this.upload(path, p.image.uri, p.image.mime);
+          uploaded.push(path);
+          if (p.image.thumbUri) {
+            thumb = `${base}-mini.${ext}`;
+            await this.upload(thumb, p.image.thumbUri, p.image.mime);
+            uploaded.push(thumb);
+          }
+        }
+        const isPlace = p.kind === 'place';
+        const { error } = await this.db.from('photos').upsert(
+          {
+            source: isPlace ? 'place' : 'file',
+            source_key: p.sourceKey,
+            taken_at: new Date(p.takenAt).toISOString(),
+            lat: p.lat,
+            lon: p.lon,
+            country: p.country,
+            trip_id: tripId,
+            storage_path: path,
+            location_source: p.locationSource,
+            width: p.image?.width ?? null,
+            height: p.image?.height ?? null,
+            // Solo se envían si hay valor: así funciona aunque falte la migración de la 4.ª iteración.
+            ...(thumb ? { thumb_path: thumb } : {}),
+            ...(isPlace ? { label: p.label ?? null } : {}),
+          },
+          // Si ya estaba (importación masiva), se asocia al viaje y gana la versión nueva.
+          { onConflict: 'user_id,source_key' },
+        );
+        if (error) throw error;
+      } catch (e) {
+        if (uploaded.length) await this.db.storage.from(BUCKET).remove(uploaded);
+        throw e;
       }
       onSaved();
     }
@@ -317,7 +351,7 @@ export class SupabaseRepo implements LibraryRepo {
   async tripPhotos(tripId: string): Promise<TripPhoto[]> {
     const { data, error } = await this.db
       .from('photos')
-      .select('id, trip_id, taken_at, lat, lon, country, storage_path')
+      .select(PHOTO_COLS)
       .eq('trip_id', tripId)
       .order('taken_at');
     if (error) throw error;
@@ -340,10 +374,11 @@ export class SupabaseRepo implements LibraryRepo {
       .from('photos')
       .delete()
       .eq('id', Number(photoId))
-      .select('trip_id, storage_path')
+      .select('*')
       .single();
     if (error) throw error;
-    if (data?.storage_path) await this.db.storage.from(BUCKET).remove([data.storage_path]);
+    const files = data ? filesOf([data]) : [];
+    if (files.length) await this.db.storage.from(BUCKET).remove(files);
     if (data?.trip_id) await this.refreshTrip(data.trip_id);
   }
 
@@ -382,13 +417,13 @@ export class SupabaseRepo implements LibraryRepo {
     for (let from = 0; ; from += PAGE) {
       const { data, error } = await this.db
         .from('photos')
-        .select('id, lat, lon')
+        .select('id, lat, lon, taken_at')
         .not('trip_id', 'is', null)
         .not('lat', 'is', null)
         .order('id')
         .range(from, from + PAGE - 1);
       if (error) throw error;
-      for (const r of data ?? []) out.push({ id: String(r.id), lat: r.lat as number, lon: r.lon as number });
+      for (const r of data ?? []) out.push({ id: String(r.id), lat: r.lat as number, lon: r.lon as number, t: Date.parse(r.taken_at as string) });
       if (!data || data.length < PAGE) break;
     }
     return out;
@@ -398,7 +433,7 @@ export class SupabaseRepo implements LibraryRepo {
     if (ids.length === 0) return [];
     const { data, error } = await this.db
       .from('photos')
-      .select('id, trip_id, taken_at, lat, lon, country, storage_path')
+      .select(PHOTO_COLS)
       .in('id', ids.map(Number))
       .order('taken_at');
     if (error) throw error;
@@ -406,7 +441,7 @@ export class SupabaseRepo implements LibraryRepo {
   }
 
   private async withUrls(rows: PhotoRow[]): Promise<TripPhoto[]> {
-    const signed = await this.sign(rows.flatMap((r) => (r.storage_path ? [r.storage_path] : [])));
+    const signed = await this.sign(filesOf(rows));
     return rows.map((r) => ({
       id: String(r.id),
       tripId: r.trip_id,
@@ -415,14 +450,48 @@ export class SupabaseRepo implements LibraryRepo {
       lon: r.lon,
       country: r.country,
       url: r.storage_path ? (signed.get(r.storage_path) ?? null) : null,
+      thumbUrl: r.thumb_path ? (signed.get(r.thumb_path) ?? null) : null,
+      kind: r.source === 'place' ? 'place' : 'photo',
+      label: r.label ?? null,
     }));
+  }
+
+  // ── Sitios pendientes ──
+
+  async wishes(): Promise<Wish[]> {
+    const { data, error } = await this.db.from('wishes').select('*').order('created_at', { ascending: false });
+    if (error) throw error;
+    return (data as WishRow[]).map(toWish);
+  }
+
+  async addWish(w: { title: string; note: string | null; lat: number; lon: number }): Promise<Wish> {
+    const { data, error } = await this.db
+      .from('wishes')
+      .insert({ title: w.title.trim().slice(0, 120), note: w.note?.trim() || null, lat: w.lat, lon: w.lon })
+      .select('*')
+      .single();
+    if (error) throw error;
+    return toWish(data as WishRow);
+  }
+
+  async updateWish(id: string, patch: { title?: string; note?: string | null; lat?: number; lon?: number }) {
+    const row: Record<string, unknown> = { ...patch };
+    if (patch.title != null) row.title = patch.title.trim().slice(0, 120);
+    if (patch.note !== undefined) row.note = patch.note?.trim() || null;
+    const { error } = await this.db.from('wishes').update(row).eq('id', Number(id));
+    if (error) throw error;
+  }
+
+  async deleteWish(id: string) {
+    const { error } = await this.db.from('wishes').delete().eq('id', Number(id));
+    if (error) throw error;
   }
 
   async deleteTrip(tripId: string) {
     // Las fotos de un viaje manual (y sus copias) se borran con él.
-    const { data, error } = await this.db.from('photos').delete().eq('trip_id', tripId).select('storage_path');
+    const { data, error } = await this.db.from('photos').delete().eq('trip_id', tripId).select('*');
     if (error) throw error;
-    const paths = (data ?? []).flatMap((r) => (r.storage_path ? [r.storage_path as string] : []));
+    const paths = filesOf(data ?? []);
     if (paths.length) await this.db.storage.from(BUCKET).remove(paths);
     const del = await this.db.from('trips').delete().eq('id', tripId);
     if (del.error) throw del.error;
@@ -430,10 +499,10 @@ export class SupabaseRepo implements LibraryRepo {
 
   async clear() {
     const uid = await this.userId();
-    const { data } = await this.db.from('photos').select('storage_path').not('storage_path', 'is', null);
-    const paths = (data ?? []).map((r) => r.storage_path as string);
+    const { data } = await this.db.from('photos').select('*').not('storage_path', 'is', null);
+    const paths = filesOf(data ?? []);
     for (let i = 0; i < paths.length; i += 100) await this.db.storage.from(BUCKET).remove(paths.slice(i, i + 100));
-    for (const table of ['photos', 'trips'] as const) {
+    for (const table of ['photos', 'trips', 'wishes'] as const) {
       const { error } = await this.db.from(table).delete().eq('user_id', uid);
       if (error) throw error;
     }

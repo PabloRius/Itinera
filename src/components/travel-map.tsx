@@ -47,6 +47,10 @@ type Props = {
   fitPhotos?: boolean;
   /** Ubicación que se está eligiendo. */
   draft?: { lat: number; lon: number } | null;
+  /** Sitios pendientes («queremos ir»): banderitas. */
+  wishes?: MapWish[];
+  selectedWish?: string | null;
+  onWishPress?: (id: string) => void;
   /** Cursor de selección: tocar el mapa elige un punto. */
   picking?: boolean;
   onPress?: (p: { lat: number; lon: number }) => void;
@@ -54,6 +58,8 @@ type Props = {
   onViewportChange?: (v: Viewport) => void;
   dom?: import('expo/dom').DOMProps;
 };
+
+export type MapWish = { id: string; lat: number; lon: number; title: string };
 
 /** Máximo de fotos que se piden de un grupo para enseñarlas. */
 const GROUP_LIMIT = 300;
@@ -92,6 +98,9 @@ export default function TravelMap({
   selectedPhoto = null,
   fitPhotos = false,
   draft = null,
+  wishes = [],
+  selectedWish = null,
+  onWishPress,
   picking = false,
   onPress,
   onPhotoGroup,
@@ -103,12 +112,13 @@ export default function TravelMap({
   const [label, setLabel] = useState<string | null>(null);
   const prevVisited = useRef<string[]>([]);
   const draftMarker = useRef<maplibregl.Marker | null>(null);
+  const wishMarkers = useRef<maplibregl.Marker[]>([]);
   // El encuadre automático sobre el calor se hace una sola vez, al llegar los datos.
   const framed = useRef(false);
   // Los callbacks cambian en cada render; el mapa lee siempre el último.
-  const cb = useRef({ onPress, onPhotoGroup, onViewportChange, picking });
+  const cb = useRef({ onPress, onPhotoGroup, onWishPress, onViewportChange, picking });
   useEffect(() => {
-    cb.current = { onPress, onPhotoGroup, onViewportChange, picking };
+    cb.current = { onPress, onPhotoGroup, onWishPress, onViewportChange, picking };
   });
 
   useEffect(() => {
@@ -226,6 +236,20 @@ export default function TravelMap({
     draftMarker.current = draft ? new maplibregl.Marker({ element: draftElement(), anchor: 'bottom' }).setLngLat([draft.lon, draft.lat]).addTo(map) : null;
   }, [ready, draft]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    for (const m of wishMarkers.current) m.remove();
+    wishMarkers.current = wishes.map((w) => {
+      const el = wishElement(w.title, w.id === selectedWish);
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (!cb.current.picking) cb.current.onWishPress?.(w.id);
+      });
+      return new maplibregl.Marker({ element: el, anchor: 'bottom-left', offset: [-3, 0] }).setLngLat([w.lon, w.lat]).addTo(map);
+    });
+  }, [ready, wishes, selectedWish]);
+
   const photoKey = photos.map((p) => `${p.id}@${p.lat},${p.lon}`).join('|');
   useEffect(() => {
     const map = mapRef.current;
@@ -279,6 +303,17 @@ export default function TravelMap({
       )}
     </div>
   );
+}
+
+/** Banderita de sitio pendiente. */
+function wishElement(title: string, selected: boolean): HTMLElement {
+  const el = document.createElement('div');
+  el.title = title;
+  el.style.cursor = 'pointer';
+  const fill = selected ? color.accent : color.sea;
+  const s = selected ? 1.25 : 1;
+  el.innerHTML = `<svg width="${26 * s}" height="${34 * s}" viewBox="0 0 26 34" aria-hidden="true"><path d="M3 33V3" stroke="${color.ink}" stroke-width="2.4" stroke-linecap="round"/><path d="M4 3h17l-4 6 4 6H4z" fill="${fill}" stroke="${color.surface}" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+  return el;
 }
 
 function draftElement(): HTMLElement {

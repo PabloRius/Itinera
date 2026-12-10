@@ -40,10 +40,26 @@ export type TripPhoto = {
   country: string | null;
   /** URL para mostrarla (temporal), o null si no hay copia guardada. */
   url: string | null;
+  /** Miniatura (temporal); si no hay, usar `url`. */
+  thumbUrl: string | null;
+  /** 'place': sitio marcado a mano, sin imagen (viajes de antes de las cámaras digitales). */
+  kind: 'photo' | 'place';
+  /** Nombre del sitio, en los marcados a mano. */
+  label: string | null;
 };
 
+/** Sitio pendiente: un lugar al que queréis ir. */
+export type Wish = { id: string; title: string; note: string | null; lat: number; lon: number; createdAt: number };
+
 /** Imagen ya reducida, lista para guardar. `uri` es una URL blob: (web) o file:// (móvil). */
-export type PreparedImage = { uri: string; mime: 'image/webp' | 'image/jpeg'; width: number; height: number };
+export type PreparedImage = {
+  uri: string;
+  mime: 'image/webp' | 'image/jpeg';
+  width: number;
+  height: number;
+  /** Miniatura (~400 px, mismo formato) para listas y paneles. */
+  thumbUri: string | null;
+};
 
 /** Foto elegida para un viaje, antes de guardarla. */
 export type NewPhoto = {
@@ -60,10 +76,13 @@ export type NewPhoto = {
   image: PreparedImage | null;
   /** Nombre del archivo, solo para mostrarlo mientras se edita (no se guarda). */
   name: string;
+  /** 'place': sitio sin foto; `label` es su nombre y sí se guarda. */
+  kind?: 'photo' | 'place';
+  label?: string | null;
 };
 
 /** Foto con lugar para pintar como punto en el mapa (serializable para el componente DOM). */
-export type MapPhoto = { id: string; lat: number; lon: number };
+export type MapPhoto = { id: string; lat: number; lon: number; /** fecha (ms), para filtrar por años */ t: number };
 
 export type BBox = { west: number; south: number; east: number; north: number };
 
