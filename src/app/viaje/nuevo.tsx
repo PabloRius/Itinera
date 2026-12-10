@@ -1,0 +1,347 @@
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
+import { Image, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { PlaceSearch } from '@/components/place-search';
+import TravelMap, { type MapFocus, type MapPin } from '@/components/travel-map';
+import { countryName, createCountryLookup, loadCountryIndex } from '@/lib/geo/countries';
+import { placeName } from '@/lib/geo/nominatim';
+import { useLibrary } from '@/lib/library';
+import { pickPhotos } from '@/lib/media/pick';
+import { formatDateRange } from '@/lib/trips/build';
+import type { NewPhoto } from '@/lib/types';
+import { Button, isActive, T } from '@/ui/primitives';
+import { color, radius, space } from '@/ui/theme';
+
+type Lookup = (lat: number, lon: number) => string | null;
+
+/** Crear un viaje con unas pocas fotos, o añadir fotos a uno existente (?viaje=<id>). */
+export default function NewTripScreen() {
+  const { viaje: existingId } = useLocalSearchParams<{ viaje?: string }>();
+  const router = useRouter();
+  const { repo, data, reload } = useLibrary();
+  const insets = useSafeAreaInsets();
+  const wide = useWindowDimensions().width >= 900;
+  const existing = existingId ? data.trips.find((t) => t.id === existingId) : undefined;
+
+  const [lookup, setLookup] = useState<Lookup | null>(null);
+  const [photos, setPhotos] = useState<NewPhoto[]>([]);
+  const [failed, setFailed] = useState<string[]>([]);
+  const [title, setTitle] = useState('');
+  const [suggested, setSuggested] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [placing, setPlacing] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ lat: number; lon: number } | null>(null);
+  const [focus, setFocus] = useState<MapFocus | null>(null);
+  const [saving, setSaving] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    loadCountryIndex().then((i) => {
+      const fn = createCountryLookup(i);
+      setLookup(() => fn);
+    });
+  }, []);
+
+  // Propuesta de título: el pueblo o comarca de las primeras fotos con lugar.
+  const locatedPhotos = photos.filter((p) => p.lat != null);
+  const firstLocated = locatedPhotos[0];
+  useEffect(() => {
+    if (existingId || !firstLocated || suggested) return;
+    const pts = photos.filter((p) => p.lat != null).map((p) => ({ lat: p.lat!, lon: p.lon! }));
+    placeName(pts).then((n) => setSuggested(n ?? (firstLocated.country ? countryName(firstLocated.country) : null)));
+    // Solo cuando aparece la primera foto con lugar.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [existingId, firstLocated?.key, suggested]);
+
+  const choose = async () => {
+    setError(null);
+    const lk: Lookup = lookup ?? (() => null);
+    const res = await pickPhotos(lk);
+    if (!res) return;
+    setPhotos((prev) => {
+      const seen = new Set(prev.map((p) => p.sourceKey));
+      return [...prev, ...res.photos.filter((p) => !seen.has(p.sourceKey))].sort((a, b) => a.takenAt - b.takenAt);
+    });
+    setFailed(res.failed);
+  };
+
+  const update = (key: string, patch: Partial<NewPhoto>) => setPhotos((ps) => ps.map((p) => (p.key === key ? { ...p, ...patch } : p)));
+
+  const startPlacing = (p: NewPhoto) => {
+    setPlacing(p.key);
+    setSelected(p.key);
+    setDraft(p.lat != null ? { lat: p.lat, lon: p.lon! } : null);
+  };
+
+  const confirmPlace = () => {
+    if (!placing || !draft) return;
+    update(placing, {
+      lat: draft.lat,
+      lon: draft.lon,
+      country: lookup?.(draft.lat, draft.lon) ?? null,
+      locationSource: 'manual',
+    });
+    setPlacing(null);
+    setDraft(null);
+  };
+
+  const save = async () => {
+    setError(null);
+    setSaving(0);
+    try {
+      let id = existingId;
+      if (id) await repo.addTripPhotos(id, photos, setSaving);
+      else id = await repo.createTrip(title.trim() || suggested || '', photos, setSaving);
+      await reload();
+      router.replace({ pathname: '/viaje/[id]', params: { id } });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setSaving(null);
+    }
+  };
+
+  const pins = useMemo<MapPin[]>(() => {
+    const out: MapPin[] = photos
+      .filter((p) => p.lat != null && p.key !== placing)
+      .map((p) => ({ id: p.key, lat: p.lat!, lon: p.lon!, kind: 'photo', thumb: p.image?.uri, label: p.name }));
+    if (draft) out.push({ id: 'draft', lat: draft.lat, lon: draft.lon, kind: 'draft' });
+    return out;
+  }, [photos, placing, draft]);
+
+  const located = photos.filter((p) => p.lat != null).length;
+  const placingPhoto = photos.find((p) => p.key === placing);
+  const dates = photos.length ? formatDateRange(photos[0].takenAt, photos[photos.length - 1].takenAt) : null;
+
+  const map = (
+    <View style={[styles.map, wide ? styles.mapWide : { height: placing ? 380 : 300 }]}>
+      <TravelMap
+        heat={data.heat}
+        pins={pins}
+        selectedPin={selected}
+        fitPins={!focus}
+        focus={focus}
+        picking={placing != null}
+        onPress={(p) => placing && setDraft(p)}
+        onPinPress={(id) => {
+          const p = photos.find((x) => x.key === id);
+          if (p) setSelected(p.key);
+        }}
+        dom={{ style: StyleSheet.absoluteFill, scrollEnabled: false }}
+      />
+      {placing && (
+        <View style={styles.hint} pointerEvents="none">
+          <T v="small" style={{ color: color.surface, fontWeight: '600' }}>
+            {draft ? 'Puedes tocar otra vez para afinar' : 'Toca en el mapa dónde se hizo la foto'}
+          </T>
+        </View>
+      )}
+    </View>
+  );
+
+  return (
+    <View style={[styles.root, wide && { flexDirection: 'row' }]}>
+      {map}
+      <ScrollView
+        style={wide ? styles.sideWide : styles.side}
+        contentContainerStyle={{ padding: space.xl, gap: space.lg, paddingTop: wide ? insets.top + 64 : space.xl, paddingBottom: insets.bottom + 40 }}>
+        <T v="title">{existing ? `Añadir fotos a «${existing.title}»` : 'Nuevo viaje'}</T>
+
+        {placingPhoto ? (
+          <View style={styles.panel}>
+            <View style={{ flexDirection: 'row', gap: space.md, alignItems: 'center' }}>
+              {placingPhoto.image && <Image source={{ uri: placingPhoto.image.uri }} style={styles.placingThumb} />}
+              <View style={{ flex: 1 }}>
+                <T v="heading">¿Dónde se hizo?</T>
+                <T v="small">Toca el punto exacto en el mapa (acerca con dos dedos o la rueda) o búscalo por su nombre.</T>
+              </View>
+            </View>
+            <PlaceSearch
+              onPick={(r) => {
+                setDraft({ lat: r.lat, lon: r.lon });
+                setFocus({ lat: r.lat, lon: r.lon, zoom: 14 });
+              }}
+            />
+            <View style={styles.actions}>
+              <Button label="Guardar este lugar" onPress={confirmPlace} disabled={!draft} />
+              <Button label="Cancelar" kind="quiet" onPress={() => (setPlacing(null), setDraft(null))} />
+            </View>
+            {placingPhoto.lat != null && (
+              <Button
+                label="Dejarla sin lugar"
+                kind="quiet"
+                onPress={() => {
+                  update(placingPhoto.key, { lat: null, lon: null, country: null, locationSource: null });
+                  setPlacing(null);
+                  setDraft(null);
+                }}
+              />
+            )}
+          </View>
+        ) : photos.length === 0 ? (
+          <View style={styles.panel}>
+            <T v="body">
+              Elige unas pocas fotos del viaje: las que mejor lo cuenten. Con ellas marcamos en el mapa por dónde pasasteis.
+            </T>
+            <T v="small">Se guarda una copia reducida de cada foto, solo visible para tu cuenta. El original no se toca.</T>
+            <View style={styles.actions}>
+              <Button label="Elegir fotos" onPress={choose} />
+            </View>
+          </View>
+        ) : (
+          <>
+            {!existing && (
+              <View style={{ gap: space.xs }}>
+                <T v="label">Nombre del viaje</T>
+                <TextInput
+                  style={styles.titleInput}
+                  value={title}
+                  onChangeText={setTitle}
+                  placeholder={suggested ?? 'Por ejemplo: Delta del Ebro'}
+                  placeholderTextColor={color.inkFaint}
+                />
+              </View>
+            )}
+            <T v="small">
+              {dates} · {photos.length} {photos.length === 1 ? 'foto' : 'fotos'} · {located} con lugar
+            </T>
+            {located < photos.length && (
+              <T v="small" style={{ color: color.accent }}>
+                {photos.length - located === 1 ? 'Una foto no trae' : `${photos.length - located} fotos no traen`} ubicación: pulsa
+                «Ubicar» para marcarla en el mapa. También pueden quedarse sin lugar.
+              </T>
+            )}
+            {failed.length > 0 && (
+              <T v="small" style={{ color: color.danger }}>
+                No hemos podido abrir {failed.join(', ')} en este navegador (suele pasar con fotos HEIC del iPhone fuera de
+                Safari). Se guardan su fecha y lugar, pero sin imagen.
+              </T>
+            )}
+            <View style={styles.grid}>
+              {photos.map((p) => (
+                <PhotoTile
+                  key={p.key}
+                  photo={p}
+                  selected={p.key === selected}
+                  onPress={() => {
+                    setSelected(p.key);
+                    if (p.lat != null) setFocus({ lat: p.lat, lon: p.lon!, zoom: 13 });
+                  }}
+                  onPlace={() => startPlacing(p)}
+                  onRemove={() => setPhotos((ps) => ps.filter((x) => x.key !== p.key))}
+                />
+              ))}
+            </View>
+            <View style={styles.actions}>
+              <Button label="Añadir más fotos" kind="quiet" onPress={choose} />
+            </View>
+            {error && (
+              <T v="small" style={{ color: color.danger }}>
+                No se ha podido guardar: {error}
+              </T>
+            )}
+            <Button
+              label={saving != null ? `Guardando ${saving} de ${photos.length}…` : existing ? 'Añadir al viaje' : 'Guardar viaje'}
+              onPress={save}
+              busy={saving != null}
+            />
+          </>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+function PhotoTile({
+  photo,
+  selected,
+  onPress,
+  onPlace,
+  onRemove,
+}: {
+  photo: NewPhoto;
+  selected: boolean;
+  onPress: () => void;
+  onPlace: () => void;
+  onRemove: () => void;
+}) {
+  const hasPlace = photo.lat != null;
+  return (
+    <View style={[styles.tile, selected && styles.tileSelected]}>
+      <Pressable onPress={onPress} accessibilityLabel={photo.name}>
+        {photo.image ? (
+          <Image source={{ uri: photo.image.uri }} style={styles.tileImg} />
+        ) : (
+          <View style={[styles.tileImg, styles.noImg]}>
+            <T v="small" numberOfLines={2} style={{ textAlign: 'center' }}>
+              {photo.name}
+            </T>
+          </View>
+        )}
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Quitar foto"
+        onPress={onRemove}
+        style={(s) => [styles.remove, isActive(s) && { opacity: 0.8 }]}>
+        <T v="small" style={{ color: color.surface, fontWeight: '700', lineHeight: 16 }}>
+          ×
+        </T>
+      </Pressable>
+      <Pressable onPress={onPlace} style={(s) => [styles.tileFoot, !hasPlace && styles.tileFootTodo, isActive(s) && { opacity: 0.8 }]}>
+        <T v="small" numberOfLines={1} style={[{ fontSize: 13 }, !hasPlace && { color: color.surface, fontWeight: '600' }]}>
+          {hasPlace ? (photo.country ? countryName(photo.country) : 'Con lugar') : 'Ubicar'}
+        </T>
+      </Pressable>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: color.paper },
+  map: { backgroundColor: color.mapSea, overflow: 'hidden' },
+  mapWide: { flex: 1, height: '100%' },
+  side: { flex: 1 },
+  sideWide: { width: 460, flexGrow: 0, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: color.line },
+  hint: {
+    position: 'absolute',
+    top: space.lg,
+    alignSelf: 'center',
+    backgroundColor: color.ink,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
+    borderRadius: radius.pill,
+  },
+  panel: { gap: space.md },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
+  placingThumb: { width: 64, height: 64, borderRadius: radius.sm },
+  titleInput: {
+    backgroundColor: color.surface,
+    borderWidth: 1,
+    borderColor: color.line,
+    borderRadius: radius.md,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+    fontSize: 20,
+    color: color.ink,
+  },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  tile: { width: 118, borderRadius: radius.md, overflow: 'hidden', backgroundColor: color.surface, borderWidth: 2, borderColor: 'transparent' },
+  tileSelected: { borderColor: color.accent },
+  tileImg: { width: '100%', height: 96 },
+  noImg: { backgroundColor: color.line, justifyContent: 'center', padding: space.xs },
+  tileFoot: { paddingVertical: 6, paddingHorizontal: space.sm, alignItems: 'center' },
+  tileFootTodo: { backgroundColor: color.accent },
+  remove: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(31,43,41,.7)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

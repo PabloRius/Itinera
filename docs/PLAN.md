@@ -4,27 +4,34 @@
 
 Cientos de miles de fotos de décadas de viajes, sin orden. La app:
 
-1. **Agrupa en viajes** automáticamente a partir de fecha + GPS.
-2. Dibuja un **mapa de calor** de dónde se han hecho las fotos.
-3. Muestra **países visitados** y propone **destinos sin explorar** que lindan con ellos.
+1. Crea un **viaje con un par de fotos** (lo habitual) o **agrupa en viajes** miles de fotos
+   importadas, a partir de fecha + GPS.
+2. Dibuja un **mapa de calor** de dónde se han hecho las fotos, con detalle de calle al acercarse.
+3. Propone **lo que falta por ver** a dos escalas: países vecinos de los visitados y, dentro de
+   una zona («hemos ido al Delta del Ebro varias veces»), los rincones conocidos lejos de las fotos.
 
 Usuaria principal: una persona no técnica. Prioridades: letra grande, pocas pantallas,
 cero configuración por su parte, nada de jerga.
 
-## Decisión clave: las fotos no salen del dispositivo
+## Decisión clave: qué se guarda de las fotos
 
-| | Subir fotos | **Solo metadatos (elegido)** |
+Hay dos formas de meter fotos, con reglas distintas:
+
+| | Importación masiva (carpeta / fototeca) | **Viaje a mano (lo habitual)** |
 | --- | --- | --- |
-| Almacenamiento | 300.000 fotos ≈ 1–2 TB: nada gratis lo cubre | ≈ 100 bytes/foto → ~30 MB |
-| Privacidad | Fotos familiares en un servidor | Solo fecha, coordenadas y país |
-| Velocidad | Horas de subida | Minutos de lectura local |
+| Cuántas | Miles o cientos de miles | Un par por viaje |
+| Qué se guarda | Solo fecha, coordenadas y país (~100 bytes/foto) | Lo mismo + una **copia reducida** (lado 1600 px, ~150 KB) |
+| Dónde | Tabla `photos` | Tabla `photos` + bucket **privado** `photos` de Supabase Storage |
+| Sin GPS | Se asigna al viaje por fecha | Se ubica **tocando el mapa** o **buscando el sitio**; o se deja sin lugar |
 
-La lectura se hace en el navegador (`exifr`, lee solo la cabecera EXIF) o en el teléfono
-(`expo-media-library`). También se leen los `.json` de **Google Takeout**, que a menudo
-guardan la ubicación que el EXIF no tiene.
+La copia reducida se hace en el dispositivo antes de subirla (canvas en web,
+`expo-image-manipulator` en iOS). Con el 1 GB gratuito de Storage caben ~6.000 fotos, de sobra
+para «un par por viaje». Las imágenes se sirven con **URL firmadas de 1 hora**; las políticas
+de Storage solo dejan leer y escribir dentro de la carpeta `<user_id>/` propia, y la tabla
+tiene un `CHECK` que impide apuntar a la carpeta de otro.
 
-Consecuencia: para *ver* las fotos de un viaje hay que tenerlas en el dispositivo. En una
-fase posterior se puede guardar una miniatura pequeña de portada por viaje (cientos, no miles).
+La lectura de metadatos se hace en el navegador (`exifr`) o en el teléfono
+(`expo-media-library` / `expo-image-picker`). También se leen los `.json` de **Google Takeout**.
 
 ## Arquitectura
 
@@ -35,17 +42,21 @@ fase posterior se puede guardar una miniatura pequeña de portada por viaje (cie
 │                         ▼       ▼                                 │
 │        lectura EXIF local → país (Natural Earth, sin red)         │
 │                         │                                         │
-│                         ▼ solo metadatos, por lotes de 1.000      │
+│                         ▼ metadatos (+ foto reducida en viajes a mano)
 └─────────────────────────┼─────────────────────────────────────────┘
                           ▼
-              Supabase (Postgres + Auth), RLS por usuario
-              funciones: heat_points, photo_points, visited_countries
+              Supabase (Postgres + Auth + Storage), RLS por usuario
+              funciones: heat_points, heat_in_box, photo_points, visited_countries
+
+  Mapa base: teselas vectoriales OpenFreeMap (OpenStreetMap) + Natural Earth incluido
+  Buscar sitios / nombre del viaje: Nominatim · Rincones sin ver: Overpass API
 ```
 
 - **Mapa**: MapLibre GL como *componente DOM* de Expo (`'use dom'`): el mismo código pinta
-  en web y dentro del WebView de iOS. El mapa base se dibuja con los datos de
-  **Natural Earth** incluidos en la app: no hay proveedor de teselas, ni claves, ni rastreo,
-  y funciona sin conexión. Estilo propio (papel, arena, terracota).
+  en web y dentro del WebView de iOS. A escala mundial usa **Natural Earth** incluido en la
+  app; al acercarse, teselas vectoriales de **OpenFreeMap** (datos de OpenStreetMap, sin clave
+  ni rastreo) con caminos, playas, parques y pueblos. Estilo propio (papel, arena, terracota).
+  Al acercarse, el calor se pinta con cada foto en su sitio (`heat_in_box`).
 - **Viajes**: se calculan en el cliente (`src/lib/trips/cluster.ts`):
   1. *Casa* = la celda de ~25 km con fotos en más días distintos.
   2. Una foto a más de 60 km de casa abre o alarga un viaje.
@@ -53,8 +64,16 @@ fase posterior se puede guardar una miniatura pequeña de portada por viaje (cie
   4. Las fotos sin GPS dentro del intervalo se asignan al viaje (cámaras antiguas).
   Se recalculan tras cada importación; los viajes que la usuaria edite (`edited = true`)
   no se pisan.
-- **Sugerencias**: países no visitados que comparten frontera con visitados, ordenados por
-  cuántos vecinos conocidos tienen.
+  Los viajes creados a mano (`manual = true`) mandan: un viaje automático que se solape con
+  uno manual se descarta.
+- **Sugerencias por país**: países no visitados que comparten frontera con visitados,
+  ordenados por cuántos vecinos conocidos tienen.
+- **«¿Qué nos falta aquí?»** (`src/lib/geo/explore.ts`): con el mapa acercado (zoom ≥ 8), un
+  botón pide a **Overpass** los sitios con nombre de la zona visible (miradores, faros,
+  playas, cabos, cascadas, espacios naturales, castillos, pueblos…). Se quedan los que están
+  a más de *max(0,7 km, diagonal/25)* (tope 15 km) de cualquier foto, y se ordenan por:
+  tiene Wikipedia/Wikidata, interés de la categoría y lejanía. Se muestran numerados en el
+  mapa y en una lista con enlace a Wikipedia. La ficha de un viaje lleva directamente ahí.
 
 ## Seguridad
 
@@ -68,7 +87,8 @@ fase posterior se puede guardar una miniatura pequeña de portada por viaje (cie
 | Verificado | `supabase/tests/run.sh`: otro usuario ve 0 filas, no puede modificar ni insertar a nombre ajeno; el anónimo recibe *permission denied*. |
 | Claves | En la app solo la clave **publishable**. La secreta (service role) no se usa en el cliente. |
 | Cabeceras web | CSP, HSTS, `frame-ancestors 'none'`, `nosniff`, `Permissions-Policy` (en `vercel.json`). |
-| Privacidad | Las fotos no se suben. El nombre de archivo no se guarda (solo un hash para deduplicar). |
+| Fotos | Bucket **privado**; políticas de Storage por carpeta `<user_id>/`; `CHECK` en la tabla; URL firmadas de 1 h; 3 MB máx., solo WebP/JPEG. Probado en `supabase/tests/20_trip_photos.sql`. |
+| Privacidad | Importación masiva: solo metadatos. El nombre de archivo no se guarda (solo un hash para deduplicar). Nominatim y Overpass reciben solo el texto buscado o el recuadro del mapa, nunca datos de la cuenta. |
 
 ### Pendiente antes de abrirlo a más gente
 
@@ -86,7 +106,10 @@ fase posterior se puede guardar una miniatura pequeña de portada por viaje (cie
 | Base de datos + Auth | **Supabase** | Postgres de verdad (RLS, SQL), 500 MB, 50.000 usuarios activos/mes. **Ojo**: los proyectos gratuitos se pausan tras ~1 semana sin actividad; se reactivan desde el panel. |
 | Hosting web | **Vercel** (Hobby) | Gratis para uso **no comercial**; despliega desde GitHub en cada push. Alternativa si un día es comercial: Cloudflare Pages. |
 | Correo de acceso | **Resend** o **Brevo** | Ver abajo. |
-| Mapa | Natural Earth (incluido) | Dominio público. Sin cuotas. |
+| Mapa | Natural Earth (incluido) + **OpenFreeMap** | Dominio público / gratis sin clave ni límite publicado. Atribución a OpenStreetMap obligatoria (se muestra). |
+| Buscar sitios | **Nominatim** (OSM) | Gratis; máx. 1 petición/s y sin autocompletar (la app solo busca al pulsar). |
+| Rincones sin ver | **Overpass API** | Gratis; uso razonable. Solo se consulta al pulsar el botón. Si se queda corto, hay espejos o se puede montar uno propio. |
+| Fotos reducidas | Supabase Storage | 1 GB gratis (~6.000 fotos a 150 KB). |
 | Móvil | Expo Go → EAS | Gratis mientras se prueba; para la App Store, cuenta de Apple Developer (99 $/año). |
 
 \*Límites a fecha de escribir esto; conviene confirmarlos en cada web.
@@ -107,23 +130,28 @@ Gmail; en web es directo, en Expo Go requiere algo más de configuración de red
 
 ## Hoja de ruta
 
-**MVP (este commit)**
+**MVP**
 - [x] Importar carpeta (web) y fototeca (iOS) leyendo solo metadatos, con deduplicación
 - [x] Detección de casa y agrupación en viajes, con tests
 - [x] Mapa de calor y mapa de países; ficha de cada viaje
 - [x] Sugerencias «a un paso»
 - [x] Auth por invitación con código, RLS probado, modo ejemplo sin cuenta
 
+**Segunda iteración (tras el primer feedback)**
+- [x] Crear un viaje con un par de fotos; ubicar las que no tienen GPS (mapa o buscador)
+- [x] Fotos reducidas en almacenamiento privado; portada y fotos en la ficha del viaje
+- [x] Mapa detallado (OpenFreeMap) con el calor foto a foto al acercarse
+- [x] «¿Qué nos falta aquí?»: rincones conocidos de una zona lejos de vuestras fotos
+
 **Siguiente, tras el primer feedback**
 - Editar viajes: renombrar, unir dos, partir uno, descartar (escapadas de un día, etc.)
 - Fijar la casa a mano y soportar varias casas a lo largo de los años
-- Nombres de ciudades (geocodificación inversa sin conexión con GeoNames)
 - Filtro por años / década en el mapa
 - Vídeos (su GPS va en metadatos QuickTime, no en EXIF)
 - Importación en segundo plano en iOS (fototecas de 100.000+ fotos)
 
 **Más adelante**
-- Miniatura de portada por viaje (Supabase Storage, 1 GB gratis)
+- Marcar un rincón sugerido como «ya visto» o «nos interesa» (lista de deseos)
 - Compartir un viaje o el mapa con la familia (solo lectura)
 - Sugerencias más ricas: por clima/época, por parecido con viajes favoritos
 - Publicación en App Store (EAS Build + cuenta de Apple)

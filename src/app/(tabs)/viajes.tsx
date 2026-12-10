@@ -1,16 +1,17 @@
 import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
 
 import { countryName } from '@/lib/geo/countries';
 import { useLibrary } from '@/lib/library';
 import { formatDateRange } from '@/lib/trips/build';
 import type { Trip } from '@/lib/types';
-import { isActive, nf, Screen, T } from '@/ui/primitives';
+import { Button, isActive, nf, Screen, T } from '@/ui/primitives';
 import { color, radius, space } from '@/ui/theme';
 
 export default function TripsScreen() {
   const { data, loading } = useLibrary();
+  const router = useRouter();
   const byYear = useMemo(() => {
     const groups = new Map<number, Trip[]>();
     for (const t of data.trips) {
@@ -23,17 +24,18 @@ export default function TripsScreen() {
 
   return (
     <Screen>
-      <T v="hero">Viajes</T>
+      <View style={styles.head}>
+        <T v="hero">Viajes</T>
+        <Button label="Nuevo viaje" onPress={() => router.push('/viaje/nuevo')} />
+      </View>
       {data.trips.length === 0 ? (
         <T v="small">
           {loading
             ? 'Cargando…'
-            : 'Todavía no hay viajes. En la pestaña Fotos puedes elegir la carpeta de fotos y los viajes aparecerán solos.'}
+            : 'Todavía no hay viajes. Pulsa «Nuevo viaje» y elige unas cuantas fotos: con ellas marcamos en el mapa por dónde pasasteis.'}
         </T>
       ) : (
-        <T v="small">
-          {nf.format(data.trips.length)} viajes encontrados a partir de las fechas y lugares de las fotos.
-        </T>
+        <T v="small">{nf.format(data.trips.length)} viajes.</T>
       )}
 
       {byYear.map(([year, trips]) => (
@@ -61,6 +63,9 @@ function TripRow({ trip }: { trip: Trip }) {
       accessibilityRole="link"
       onPress={() => router.push({ pathname: '/viaje/[id]', params: { id: trip.id } })}
       style={(state) => [styles.row, isActive(state) && styles.rowActive]}>
+        {trip.manual && (
+          trip.coverUrl ? <Image source={{ uri: trip.coverUrl }} style={styles.cover} /> : <View style={[styles.cover, styles.coverEmpty]} />
+        )}
         <View style={{ flex: 1, gap: 2 }}>
           <T v="heading">{trip.title}</T>
           <T v="small">{formatDateRange(trip.startAt, trip.endAt)}</T>
@@ -81,6 +86,9 @@ function TripRow({ trip }: { trip: Trip }) {
 }
 
 const styles = StyleSheet.create({
+  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md, flexWrap: 'wrap' },
+  cover: { width: 64, height: 64, borderRadius: radius.md },
+  coverEmpty: { backgroundColor: color.accentSoft },
   year: { gap: space.xs, marginTop: space.lg },
   yearHead: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.sm },
   rule: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: color.line },

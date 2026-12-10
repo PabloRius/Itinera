@@ -12,3 +12,5 @@ HERE=$(dirname "$0")
 $P -f "$HERE/00_supabase_stub.sql"
 $P -v ON_ERROR_STOP=1 -f "$HERE/../migrations/20261210000000_init.sql"
 $P -f "$HERE/10_rls.sql"
+$P -v ON_ERROR_STOP=1 -f "$HERE/../migrations/20261211000000_trip_photos.sql"
+$P -f "$HERE/20_trip_photos.sql"

@@ -1,4 +1,4 @@
-import type { HeatPoint, Home, PhotoMeta, Trip } from '@/lib/types';
+import type { BBox, HeatPoint, Home, NewPhoto, PhotoMeta, Trip, TripPhoto } from '@/lib/types';
 
 export type VisitedCountry = { code: string; photos: number; firstAt: number };
 
@@ -20,7 +20,20 @@ export interface LibraryRepo {
   rebuildTrips(onProgress?: (loaded: number) => void): Promise<void>;
   /** Puntos del mapa de un intervalo (un viaje). */
   heatBetween(startAt: number, endAt: number): Promise<HeatPoint[]>;
-  /** Borra todos los datos del usuario (no las fotos, que nunca estuvieron aquí). */
+  /** Puntos finos (~50 m) de una zona del mapa. */
+  heatIn(box: BBox): Promise<HeatPoint[]>;
+
+  // ── Viajes manuales con unas pocas fotos ──
+  /** Crea un viaje con sus fotos y devuelve su id. */
+  createTrip(title: string, photos: NewPhoto[], onProgress?: (done: number) => void): Promise<string>;
+  addTripPhotos(tripId: string, photos: NewPhoto[], onProgress?: (done: number) => void): Promise<void>;
+  tripPhotos(tripId: string): Promise<TripPhoto[]>;
+  setPhotoLocation(photoId: string, loc: { lat: number; lon: number; country: string | null } | null): Promise<void>;
+  deletePhoto(photoId: string): Promise<void>;
+  renameTrip(tripId: string, title: string): Promise<void>;
+  deleteTrip(tripId: string): Promise<void>;
+
+  /** Borra todos los datos del usuario. */
   clear(): Promise<void>;
 }
 

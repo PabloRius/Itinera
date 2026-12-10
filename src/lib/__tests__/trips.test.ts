@@ -113,3 +113,26 @@ describe('sugerencias', async () => {
     expect(s[0].via.length).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe('viajes manuales', async () => {
+  const { summarizeTrip, mergeTrips } = await import('@/lib/trips/build');
+  it('resume fechas, centro y países con fotos con y sin lugar', () => {
+    const s = summarizeTrip([
+      { takenAt: 100, lat: 40.7, lon: 0.8, country: 'ES' },
+      { takenAt: 300, lat: 40.6, lon: 0.6, country: 'ES' },
+      { takenAt: 200, lat: null, lon: null, country: null },
+    ]);
+    expect([s.startAt, s.endAt, s.photoCount, s.geoPhotoCount]).toEqual([100, 300, 3, 2]);
+    expect(s.centerLat).toBeCloseTo(40.65);
+    expect(s.countries).toEqual(['ES']);
+  });
+  it('un viaje manual tapa al automático de las mismas fechas', () => {
+    const base = { title: '', photoCount: 1, geoPhotoCount: 1, centerLat: 0, centerLon: 0, countries: [] };
+    const manual = [{ ...base, id: 'm', startAt: 10 * DAY, endAt: 12 * DAY, manual: true }];
+    const auto = [
+      { ...base, id: 'a1', startAt: 11 * DAY, endAt: 14 * DAY, manual: false },
+      { ...base, id: 'a2', startAt: 20 * DAY, endAt: 21 * DAY, manual: false },
+    ];
+    expect(mergeTrips(manual, auto).map((t) => t.id)).toEqual(['a2', 'm']);
+  });
+});

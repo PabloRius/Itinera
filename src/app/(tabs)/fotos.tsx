@@ -114,11 +114,12 @@ export default function PhotosScreen() {
         <Divider />
         <T v="heading">Privacidad</T>
         <T v="small">
-          Las fotos se quedan en {Platform.OS === 'web' ? 'el ordenador' : 'el teléfono'}. Solo se guarda la fecha, las
-          coordenadas y el país de cada una, y solo tu cuenta puede verlos.
+          Al importar una carpeta, las fotos se quedan en {Platform.OS === 'web' ? 'el ordenador' : 'el teléfono'}: solo
+          se guarda la fecha, las coordenadas y el país. Las pocas fotos que añadís a mano a un viaje se guardan en tamaño
+          reducido, en un espacio privado que solo ve tu cuenta.
         </T>
         <T v="small" style={{ color: color.inkFaint }}>
-          Mapa dibujado con datos de Natural Earth.
+          Mapa: © OpenStreetMap, OpenFreeMap y Natural Earth.
         </T>
       </Card>
 

@@ -1,41 +1,133 @@
-import { buildTrips, heatPoints } from '@/lib/trips/build';
-import type { PhotoMeta } from '@/lib/types';
+import { buildTrips, heatPoints, mergeTrips, summarizeTrip, tripTitle } from '@/lib/trips/build';
+import type { BBox, NewPhoto, PhotoMeta, Trip, TripPhoto } from '@/lib/types';
 
 import type { LibraryRepo, LibrarySnapshot, VisitedCountry } from './repo';
 
-/** Repositorio en memoria: modo demo, sin cuenta ni servidor. Se pierde al recargar. */
+type StoredPhoto = PhotoMeta & { id: string; tripId: string | null; url: string | null };
+type ManualTrip = { id: string; title: string };
+
+/** Repositorio en memoria: modo ejemplo, sin cuenta ni servidor. Se pierde al recargar. */
 export class MemoryRepo implements LibraryRepo {
   readonly kind = 'demo' as const;
-  private photos = new Map<string, PhotoMeta>();
+  private photos = new Map<string, StoredPhoto>();
+  private manual = new Map<string, ManualTrip>();
+  private seq = 0;
 
   constructor(seed: PhotoMeta[] = []) {
-    for (const p of seed) this.photos.set(p.sourceKey, p);
+    for (const p of seed) this.photos.set(p.sourceKey, { ...p, id: String(++this.seq), tripId: null, url: null });
   }
 
   async load(): Promise<LibrarySnapshot> {
-    return snapshotFrom([...this.photos.values()]);
+    const all = [...this.photos.values()];
+    const loose = all.filter((p) => p.tripId == null);
+    const snap = snapshotFrom(all);
+    snap.trips = mergeTrips(this.manualTrips(all), buildTrips(loose).trips);
+    return snap;
+  }
+
+  private manualTrips(all: StoredPhoto[]): Trip[] {
+    return [...this.manual.values()].map((m) => {
+      const photos = all.filter((p) => p.tripId === m.id).sort((a, b) => a.takenAt - b.takenAt);
+      return {
+        id: m.id,
+        title: m.title,
+        ...summarizeTrip(photos),
+        manual: true,
+        coverUrl: photos.find((p) => p.url)?.url ?? null,
+      };
+    });
   }
 
   async addPhotos(photos: PhotoMeta[]) {
     let added = 0;
     for (const p of photos) {
       if (this.photos.has(p.sourceKey)) continue;
-      this.photos.set(p.sourceKey, p);
+      this.photos.set(p.sourceKey, { ...p, id: String(++this.seq), tripId: null, url: null });
       added++;
     }
     return { added };
-  }
-
-  async heatBetween(startAt: number, endAt: number) {
-    return heatPoints([...this.photos.values()].filter((p) => p.takenAt >= startAt && p.takenAt <= endAt));
   }
 
   async rebuildTrips() {
     // En memoria los viajes se calculan al cargar.
   }
 
+  async heatBetween(startAt: number, endAt: number) {
+    return heatPoints([...this.photos.values()].filter((p) => p.takenAt >= startAt && p.takenAt <= endAt));
+  }
+
+  async heatIn(box: BBox) {
+    return heatPoints(
+      [...this.photos.values()].filter(
+        (p) => p.lat != null && p.lon != null && p.lat >= box.south && p.lat <= box.north && p.lon >= box.west && p.lon <= box.east,
+      ),
+      0.0005,
+    );
+  }
+
+  async createTrip(title: string, photos: NewPhoto[], onProgress?: (done: number) => void) {
+    const id = `m${++this.seq}`;
+    this.manual.set(id, { id, title: title.trim() || tripTitle(summarizeTrip(photos).countries) });
+    await this.addTripPhotos(id, photos, onProgress);
+    return id;
+  }
+
+  async addTripPhotos(tripId: string, photos: NewPhoto[], onProgress?: (done: number) => void) {
+    let done = 0;
+    for (const p of photos) {
+      this.photos.set(p.sourceKey, {
+        sourceKey: p.sourceKey,
+        source: 'file',
+        takenAt: p.takenAt,
+        lat: p.lat,
+        lon: p.lon,
+        country: p.country,
+        id: String(++this.seq),
+        tripId,
+        url: p.image?.uri ?? null,
+      });
+      onProgress?.(++done);
+    }
+  }
+
+  async tripPhotos(tripId: string): Promise<TripPhoto[]> {
+    return [...this.photos.values()]
+      .filter((p) => p.tripId === tripId)
+      .sort((a, b) => a.takenAt - b.takenAt)
+      .map((p) => ({ id: p.id, tripId: p.tripId, takenAt: p.takenAt, lat: p.lat, lon: p.lon, country: p.country, url: p.url }));
+  }
+
+  private byId(id: string): StoredPhoto | undefined {
+    for (const p of this.photos.values()) if (p.id === id) return p;
+    return undefined;
+  }
+
+  async setPhotoLocation(photoId: string, loc: { lat: number; lon: number; country: string | null } | null) {
+    const p = this.byId(photoId);
+    if (!p) return;
+    p.lat = loc?.lat ?? null;
+    p.lon = loc?.lon ?? null;
+    p.country = loc?.country ?? null;
+  }
+
+  async deletePhoto(photoId: string) {
+    const p = this.byId(photoId);
+    if (p) this.photos.delete(p.sourceKey);
+  }
+
+  async renameTrip(tripId: string, title: string) {
+    const t = this.manual.get(tripId);
+    if (t) t.title = title.trim();
+  }
+
+  async deleteTrip(tripId: string) {
+    this.manual.delete(tripId);
+    for (const p of [...this.photos.values()]) if (p.tripId === tripId) this.photos.delete(p.sourceKey);
+  }
+
   async clear() {
     this.photos.clear();
+    this.manual.clear();
   }
 }
 

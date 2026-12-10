@@ -1,12 +1,14 @@
 # Itinera
 
-Organiza decenas de miles de fotos en **viajes**, dibuja un **mapa de calor** de los sitios
-donde se han hecho y sugiere **destinos sin explorar** cerca de los ya conocidos.
+Crea **viajes** con un par de fotos (o importa miles), dibuja un **mapa de calor** de los
+sitios donde habéis estado y sugiere **lo que os falta por ver**: países vecinos y, dentro de
+una zona que ya conocéis, miradores, playas, pueblos y monumentos lejos de vuestras fotos.
 
 Una sola base de código (Expo Router) para **web** y **iPhone** (Expo Go por ahora).
 
-> Las fotos **nunca se suben**. Se lee la fecha y el GPS de cada foto en el propio
-> dispositivo y solo se guardan esos metadatos (fecha, coordenadas, país).
+> **Privacidad**: al importar una carpeta o la fototeca solo se guardan metadatos (fecha,
+> coordenadas, país). Las pocas fotos que se añaden a mano a un viaje se guardan en tamaño
+> reducido (~150 KB) en un almacenamiento privado al que solo accede su dueña.
 
 ## Arrancar
 
@@ -26,7 +28,8 @@ Para el iPhone: `npm start`, abre la app **Expo Go** y escanea el QR.
 ### Con datos reales (Supabase)
 
 1. Crea un proyecto gratuito en [supabase.com](https://supabase.com) (región UE, p. ej. Frankfurt).
-2. **SQL Editor** → pega y ejecuta [`supabase/migrations/20261210000000_init.sql`](supabase/migrations/20261210000000_init.sql).
+2. **SQL Editor** → pega y ejecuta, en orden, las migraciones de [`supabase/migrations/`](supabase/migrations/):
+   `20261210000000_init.sql` y `20261211000000_trip_photos.sql` (esta crea también el bucket privado `photos`).
 3. **Authentication → Sign In / Providers**:
    - Email: activado. **Desactiva «Allow new users to sign up»** (la app es solo por invitación).
    - Ajusta la longitud del OTP a 6 dígitos y la caducidad a 10 minutos.
@@ -44,22 +47,25 @@ Para el iPhone: `npm start`, abre la app **Expo Go** y escanea el QR.
 | --- | --- |
 | `npm run web` | Servidor de desarrollo web |
 | `npm start` | Servidor para Expo Go (QR) |
-| `npm test` | Tests (agrupación en viajes, países, sugerencias) |
+| `npm test` | Tests (agrupación en viajes, países, sugerencias, exploración de zona) |
 | `npm run typecheck` | TypeScript |
 | `npm run build:web` | Build estático en `dist/` (lo que se publica) |
-| `supabase/tests/run.sh` | Prueba la migración y el aislamiento entre usuarios en un Postgres temporal |
+| `supabase/tests/run.sh` | Prueba las migraciones y el aislamiento entre usuarios (tablas y fotos) en un Postgres temporal |
 
 ## Estructura
 
 ```
 src/app/            Pantallas (Expo Router)
   (tabs)/           Mapa · Viajes · Descubrir · Fotos
-  viaje/[id].tsx    Detalle de un viaje
+  viaje/nuevo.tsx   Crear un viaje con unas fotos (o añadir fotos a uno)
+  viaje/[id].tsx    Ficha de un viaje: fotos en el mapa, ubicar, renombrar, «¿Qué nos faltó ver?»
   entrar.tsx        Acceso con código por correo
 src/components/     travel-map.tsx: mapa MapLibre como componente DOM (mismo código web e iOS)
+                    place-search.tsx: buscar un sitio por su nombre
 src/lib/
   trips/            Detección de casa y agrupación en viajes (pura, con tests)
-  geo/              País de cada coordenada sin conexión (Natural Earth) y sugerencias
+  geo/              País sin conexión (Natural Earth), sugerencias, Nominatim y exploración (Overpass)
+  media/            Elegir fotos, leer su EXIF y reducirlas antes de subirlas
   import/           Lectura de metadatos: carpeta en web, fototeca en móvil
   data/             Repositorio Supabase y repositorio en memoria (modo ejemplo)
 src/ui/             Tema y componentes base

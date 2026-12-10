@@ -43,9 +43,10 @@ Docs: https://docs.expo.dev/eas/index.md
 ## Itinera: notas del proyecto
 
 - Interfaz en **español**, pensada para una usuaria no técnica: letra grande, frases cortas, sin jerga.
-- Principio fijo: **las fotos nunca se suben**. Solo metadatos (fecha, lat/lon, país). No añadir subidas de imágenes sin decidirlo explícitamente.
+- Fotos: la **importación masiva** (carpeta/fototeca) solo guarda metadatos (fecha, lat/lon, país), nunca la imagen. Las pocas fotos que la usuaria añade a un **viaje manual** se guardan reducidas (lado máx. 1600 px, WebP/JPEG) en el bucket privado `photos` de Supabase Storage, bajo `<user_id>/...`. No ampliar esto a la importación masiva sin decidirlo explícitamente.
+- Servicios externos sin clave: teselas OpenFreeMap, Nominatim (buscar sitios / nombre del viaje, máx. 1 petición/s, solo al pulsar) y Overpass («¿Qué nos falta aquí?», solo al pulsar). Cualquier host nuevo hay que añadirlo a la CSP de `vercel.json`.
 - Lógica pura en `src/lib/trips` y `src/lib/geo`, con tests en `src/lib/__tests__` (`npm test`).
-- Cambios de base de datos: nueva migración en `supabase/migrations/` con RLS, y ampliar `supabase/tests/10_rls.sql`.
+- Cambios de base de datos: nueva migración en `supabase/migrations/` con RLS, y ampliar los tests de `supabase/tests/` (`run.sh` ejecuta todas las migraciones y tests).
 - El mapa (`src/components/travel-map.tsx`) es un componente DOM (`'use dom'`): sus props deben ser serializables.
 - `src/vendor/maplibre-worker.generated.js` lo genera `postinstall`; no se versiona.
 - Antes de dar algo por terminado: `npm run typecheck`, `npm test`, `npx expo lint`.

@@ -37,6 +37,10 @@ function RootStack({ ready }: { ready: boolean }) {
       <Stack.Protected guard={signedIn}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen
+          name="viaje/nuevo"
+          options={{ headerShown: true, title: '', headerBackTitle: 'Volver', headerTransparent: true, headerTintColor: color.ink }}
+        />
+        <Stack.Screen
           name="viaje/[id]"
           options={{
             headerShown: true,

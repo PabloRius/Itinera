@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -5,13 +6,14 @@ import TravelMap from '@/components/travel-map';
 import { countryName, loadCountryIndex, type CountryIndex } from '@/lib/geo/countries';
 import { suggestNeighbors } from '@/lib/geo/suggest';
 import { useLibrary } from '@/lib/library';
-import { Card, nf, Screen, T } from '@/ui/primitives';
+import { Button, Card, nf, Screen, T } from '@/ui/primitives';
 import { color, radius, space } from '@/ui/theme';
 
 const YEAR = new Intl.DateTimeFormat('es-ES', { year: 'numeric' });
 
 export default function DiscoverScreen() {
   const { data } = useLibrary();
+  const router = useRouter();
   const [index, setIndex] = useState<CountryIndex | null>(null);
   useEffect(() => {
     loadCountryIndex().then(setIndex);
@@ -39,6 +41,15 @@ export default function DiscoverScreen() {
           dom={{ style: StyleSheet.absoluteFill, scrollEnabled: false }}
         />
       </View>
+
+      <Card style={styles.zone}>
+        <T v="heading">Rincones que os faltan</T>
+        <T v="small">
+          Dentro de un país o de una comarca que ya conocéis: acerca el mapa a la zona y pulsa «¿Qué nos falta aquí?».
+          Os enseñamos miradores, playas, pueblos y monumentos lejos de vuestras fotos.
+        </T>
+        <Button label="Ir al mapa" kind="quiet" onPress={() => router.navigate('/')} />
+      </Card>
 
       {suggestions.length > 0 && (
         <>
@@ -81,6 +92,7 @@ export default function DiscoverScreen() {
 }
 
 const styles = StyleSheet.create({
+  zone: { gap: space.md, marginTop: space.lg },
   map: {
     height: 340,
     borderRadius: radius.lg,

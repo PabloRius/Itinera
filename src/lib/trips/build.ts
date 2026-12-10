@@ -64,9 +64,42 @@ export function buildTrips(
       centerLat: geo ? lat / geo : 0,
       centerLon: geo ? lon / geo : 0,
       countries,
+      manual: false,
     };
   });
   return { home, trips: result.reverse() };
+}
+
+/** Países por número de fotos, de más a menos. */
+function rankCountries(photos: { country: string | null }[]): string[] {
+  const counts = new Map<string, number>();
+  for (const p of photos) if (p.country) counts.set(p.country, (counts.get(p.country) ?? 0) + 1);
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
+}
+
+/** Resumen de un viaje manual a partir de sus fotos: fechas, centro y países. */
+export function summarizeTrip(photos: { takenAt: number; lat: number | null; lon: number | null; country: string | null }[]) {
+  const geo = photos.filter((p) => p.lat != null && p.lon != null);
+  const times = photos.map((p) => p.takenAt);
+  return {
+    startAt: times.length ? Math.min(...times) : Date.now(),
+    endAt: times.length ? Math.max(...times) : Date.now(),
+    photoCount: photos.length,
+    geoPhotoCount: geo.length,
+    centerLat: geo.length ? geo.reduce((s, p) => s + p.lat!, 0) / geo.length : 0,
+    centerLon: geo.length ? geo.reduce((s, p) => s + p.lon!, 0) / geo.length : 0,
+    countries: rankCountries(photos),
+  };
+}
+
+/** Quita los viajes automáticos que se solapan con uno manual (el manual manda). */
+export function dropOverlapping<T extends { startAt: number; endAt: number }>(auto: T[], manual: { startAt: number; endAt: number }[]): T[] {
+  return auto.filter((a) => !manual.some((m) => a.startAt <= m.endAt && m.startAt <= a.endAt));
+}
+
+/** Mezcla viajes manuales y automáticos, del más reciente al más antiguo. */
+export function mergeTrips(manual: Trip[], auto: Trip[]): Trip[] {
+  return [...manual, ...dropOverlapping(auto, manual)].sort((a, b) => b.startAt - a.startAt);
 }
 
 /** Agrega fotos en celdas de ~1 km para el mapa de calor. */

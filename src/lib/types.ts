@@ -22,7 +22,43 @@ export type Trip = {
   centerLon: number;
   /** Países ordenados por número de fotos. */
   countries: string[];
+  /** Creado a mano con unas pocas fotos (no por la agrupación automática). */
+  manual: boolean;
+  /** Miniatura de portada (URL temporal firmada), solo en viajes manuales. */
+  coverUrl?: string | null;
 };
+
+/** Foto guardada de un viaje manual. */
+export type TripPhoto = {
+  id: string;
+  tripId: string | null;
+  takenAt: number;
+  lat: number | null;
+  lon: number | null;
+  country: string | null;
+  /** URL para mostrarla (temporal), o null si no hay copia guardada. */
+  url: string | null;
+};
+
+/** Imagen ya reducida, lista para guardar. `uri` es una URL blob: (web) o file:// (móvil). */
+export type PreparedImage = { uri: string; mime: 'image/webp' | 'image/jpeg'; width: number; height: number };
+
+/** Foto elegida para un viaje, antes de guardarla. */
+export type NewPhoto = {
+  /** Identificador local mientras se edita. */
+  key: string;
+  sourceKey: string;
+  takenAt: number;
+  lat: number | null;
+  lon: number | null;
+  country: string | null;
+  locationSource: 'exif' | 'manual' | null;
+  image: PreparedImage | null;
+  /** Nombre del archivo, solo para mostrarlo mientras se edita (no se guarda). */
+  name: string;
+};
+
+export type BBox = { west: number; south: number; east: number; north: number };
 
 /** Punto agregado para el mapa de calor: [lon, lat, peso]. */
 export type HeatPoint = [number, number, number];
