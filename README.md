@@ -109,8 +109,8 @@ Para activarlo:
 2. En GitHub → **Settings → Secrets and variables → Actions → New repository secret**, crea
    `SUPABASE_URL` (la URL del proyecto) y `SUPABASE_KEY` (la clave **publishable**, la misma de la app;
    nunca la secreta).
-3. GitHub solo ejecuta las tareas programadas de la rama principal: funciona cuando esto esté en `main`.
-   Puedes probarlo ya desde la pestaña **Actions → Mantener Supabase despierto → Run workflow**.
+3. GitHub solo ejecuta las tareas programadas de la rama por defecto del repositorio. Para probarlo al
+   momento: pestaña **Actions → Mantener Supabase despierto → Run workflow**.
 
 GitHub desactiva las tareas programadas si el repositorio pasa 60 días sin cambios; si pasa, te avisa
 por correo y basta con reactivarla en la pestaña Actions.
