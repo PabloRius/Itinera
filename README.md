@@ -85,3 +85,16 @@ Chrome y Firefox no saben abrir las fotos HEIC del iPhone. En ese caso la app ca
 con la CSP de `vercel.json`) para convertirlas en el navegador. Pesa unos 3 MB y va en un archivo
 aparte que solo se descarga la primera vez que aparece una foto HEIC. Es LGPL-3.0 (usa libheif) y
 se distribuye sin modificar.
+
+## Instalar la web como app (solución temporal)
+
+Mientras no esté en la App Store, la web se puede instalar como si fuera una app:
+
+- **iPhone (Safari):** abre la web, pulsa el botón de compartir (cuadrado con flecha) → «Añadir a
+  pantalla de inicio» → «Añadir». Sale el icono de Itinera y se abre a pantalla completa. La primera
+  vez hay que entrar con el código del correo, porque la app instalada no comparte sesión con Safari.
+- **Android / Chrome de ordenador:** menú ⋮ → «Instalar aplicación».
+
+No hay service worker: la app necesita conexión y siempre carga la última versión publicada.
+El manifiesto está en `public/manifest.webmanifest`, los iconos en `public/icons/` y las etiquetas en
+`public/index.html` (Expo lo usa como plantilla de la web).
