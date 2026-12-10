@@ -47,6 +47,8 @@ type Props = {
   fitPhotos?: boolean;
   /** Recorrido [lon, lat] en orden: se pinta como una línea discontinua. */
   route?: [number, number][];
+  /** Color de la línea del recorrido (el del viaje). */
+  routeColor?: string;
   /** Ubicación que se está eligiendo. */
   draft?: { lat: number; lon: number } | null;
   /** Sitios pendientes («queremos ir»): banderitas. */
@@ -100,6 +102,7 @@ export default function TravelMap({
   selectedPhoto = null,
   fitPhotos = false,
   route = [],
+  routeColor,
   draft = null,
   wishes = [],
   selectedWish = null,
@@ -222,7 +225,7 @@ export default function TravelMap({
     if (!ready || !map) return;
     (map.getSource('photos') as GeoJSONSource).setData({
       type: 'FeatureCollection',
-      features: photos.map((p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { id: p.id } })),
+      features: photos.map((p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { id: p.id, color: p.color ?? null } })),
     });
   }, [ready, photos]);
 
@@ -237,6 +240,12 @@ export default function TravelMap({
     // El contenido manda, no la identidad del array.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, routeKey]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    map.setPaintProperty('route', 'line-color', routeColor ?? color.accent);
+  }, [ready, routeColor]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -265,6 +274,7 @@ export default function TravelMap({
     });
   }, [ready, wishes, selectedWish]);
 
+  const photosFramed = useRef(false);
   const photoKey = photos.map((p) => `${p.id}@${p.lat},${p.lon}`).join('|');
   useEffect(() => {
     const map = mapRef.current;
@@ -272,7 +282,14 @@ export default function TravelMap({
     const b = new maplibregl.LngLatBounds();
     for (const p of photos) b.extend([p.lon, p.lat]);
     map.resize();
-    map.fitBounds(b, { padding: 70, maxZoom: 13, duration: 0 });
+    // La primera vez sin animación; después (p. ej. al resaltar un viaje) con vuelo suave.
+    const pad = 50;
+    map.fitBounds(b, {
+      padding: { top: topInset + pad, bottom: bottomInset + pad, left: pad, right: pad },
+      maxZoom: 13,
+      duration: photosFramed.current ? 900 : 0,
+    });
+    photosFramed.current = true;
     // Solo cuando cambia el conjunto de fotos o su lugar.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, fitPhotos, photoKey]);

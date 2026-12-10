@@ -82,7 +82,17 @@ export type NewPhoto = {
 };
 
 /** Foto con lugar para pintar como punto en el mapa (serializable para el componente DOM). */
-export type MapPhoto = { id: string; lat: number; lon: number; /** fecha (ms), para filtrar por años */ t: number };
+export type MapPhoto = {
+  id: string;
+  lat: number;
+  lon: number;
+  /** fecha (ms), para filtrar por años */
+  t: number;
+  /** viaje al que pertenece */
+  trip?: string;
+  /** color del punto (por viaje); si falta, el de siempre */
+  color?: string;
+};
 
 export type BBox = { west: number; south: number; east: number; north: number };
 

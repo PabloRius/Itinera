@@ -5,6 +5,7 @@ import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { countryName } from '@/lib/geo/countries';
 import { useLibrary } from '@/lib/library';
 import { formatDateRange } from '@/lib/trips/build';
+import { tripColors } from '@/lib/trips/colors';
 import { tripDays } from '@/lib/trips/dates';
 import type { Trip } from '@/lib/types';
 import { Button, isActive, nf, Screen, T } from '@/ui/primitives';
@@ -13,6 +14,7 @@ import { color, radius, space } from '@/ui/theme';
 export default function TripsScreen() {
   const { data, loading } = useLibrary();
   const router = useRouter();
+  const colors = useMemo(() => tripColors(data.trips), [data.trips]);
   const byYear = useMemo(() => {
     const groups = new Map<number, Trip[]>();
     for (const t of data.trips) {
@@ -48,7 +50,7 @@ export default function TripsScreen() {
             <View style={styles.rule} />
           </View>
           {trips.map((t) => (
-            <TripRow key={t.id} trip={t} />
+            <TripRow key={t.id} trip={t} color={colors[t.id]} />
           ))}
         </View>
       ))}
@@ -56,7 +58,7 @@ export default function TripsScreen() {
   );
 }
 
-function TripRow({ trip }: { trip: Trip }) {
+function TripRow({ trip, color: dot }: { trip: Trip; color?: string }) {
   const router = useRouter();
   const days = tripDays(trip.startAt, trip.endAt);
   return (
@@ -68,7 +70,12 @@ function TripRow({ trip }: { trip: Trip }) {
           trip.coverUrl ? <Image source={{ uri: trip.coverUrl }} style={styles.cover} /> : <View style={[styles.cover, styles.coverEmpty]} />
         )}
         <View style={{ flex: 1, gap: 2 }}>
-          <T v="heading">{trip.title}</T>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+            {trip.manual && dot && <View style={[styles.dot, { backgroundColor: dot }]} accessibilityElementsHidden />}
+            <T v="heading" style={{ flexShrink: 1 }}>
+              {trip.title}
+            </T>
+          </View>
           <T v="small">{formatDateRange(trip.startAt, trip.endAt)}</T>
           {trip.countries.length > 2 && (
             <T v="small" style={{ color: color.inkFaint }}>
@@ -87,6 +94,7 @@ function TripRow({ trip }: { trip: Trip }) {
 }
 
 const styles = StyleSheet.create({
+  dot: { width: 12, height: 12, borderRadius: 6 },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md, flexWrap: 'wrap' },
   cover: { width: 64, height: 64, borderRadius: radius.md },
   coverEmpty: { backgroundColor: color.accentSoft },

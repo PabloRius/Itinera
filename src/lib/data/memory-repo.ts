@@ -119,7 +119,7 @@ export class MemoryRepo implements LibraryRepo {
   async mapPhotos(): Promise<MapPhoto[]> {
     return [...this.photos.values()]
       .filter((p) => p.tripId != null && p.lat != null && p.lon != null)
-      .map((p) => ({ id: p.id, lat: p.lat!, lon: p.lon!, t: p.takenAt }));
+      .map((p) => ({ id: p.id, lat: p.lat!, lon: p.lon!, t: p.takenAt, trip: p.tripId! }));
   }
 
   async photosByIds(ids: string[]): Promise<TripPhoto[]> {

@@ -9,6 +9,7 @@ import { PlaceSearch } from '@/components/place-search';
 import TravelMap, { type MapFocus } from '@/components/travel-map';
 import { countryName, createCountryLookup, loadCountryIndex } from '@/lib/geo/countries';
 import { useLibrary } from '@/lib/library';
+import { tripColors } from '@/lib/trips/colors';
 import { tripRoute } from '@/lib/trips/route';
 import { formatDateRange } from '@/lib/trips/build';
 import { dayRange, toDayKey, tripDays } from '@/lib/trips/dates';
@@ -58,9 +59,14 @@ export default function TripScreen() {
     return { lat: trip.centerLat, lon: trip.centerLon, zoom: Math.max(2, Math.min(11, Math.log2(360 / span) - 0.8)) };
   }, [trip, heat]);
 
+  const colors = useMemo(() => tripColors(data.trips), [data.trips]);
+  const tripColor = trip ? colors[trip.id] : undefined;
   const mapPhotos = useMemo<MapPhoto[]>(
-    () => photos.filter((p) => p.lat != null && p.id !== placing?.id).map((p) => ({ id: p.id, lat: p.lat!, lon: p.lon!, t: p.takenAt })),
-    [photos, placing],
+    () =>
+      photos
+        .filter((p) => p.lat != null && p.id !== placing?.id)
+        .map((p) => ({ id: p.id, lat: p.lat!, lon: p.lon!, t: p.takenAt, color: tripColor })),
+    [photos, placing, tripColor],
   );
 
   // En la ficha de un viaje propio, una línea une las fotos por orden de fecha.
@@ -115,6 +121,7 @@ export default function TripScreen() {
         heat={trip.manual ? data.heat : heat}
         photos={mapPhotos}
         route={placing ? [] : route}
+        routeColor={tripColor}
         selectedPhoto={openPhoto?.id ?? null}
         draft={draft}
         fitPhotos={trip.manual && !focus}
@@ -256,6 +263,9 @@ export default function TripScreen() {
             </View>
             <View style={styles.actions}>
               <Button label="Añadir fotos o sitios" onPress={() => router.push({ pathname: '/viaje/nuevo', params: { viaje: trip.id } })} />
+              {mapPhotos.length > 0 && (
+                <Button label="Verlo en el mapa general" kind="quiet" onPress={() => router.push({ pathname: '/', params: { viaje: trip.id } })} />
+              )}
             </View>
             <View style={{ marginTop: space.xl }}>
               <Button

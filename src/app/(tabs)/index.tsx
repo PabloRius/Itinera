@@ -13,7 +13,9 @@ import { errorText } from '@/lib/errors';
 import { countryName } from '@/lib/geo/countries';
 import { placeName } from '@/lib/geo/nominatim';
 import { useLibrary } from '@/lib/library';
+import { tripColors } from '@/lib/trips/colors';
 import { inPeriod, periodsFor } from '@/lib/trips/periods';
+import { tripRoute } from '@/lib/trips/route';
 import type { HeatPoint, MapPhoto, TripPhoto, Wish } from '@/lib/types';
 import { Button, isActive, nf, T } from '@/ui/primitives';
 import { color, radius, space } from '@/ui/theme';
@@ -35,7 +37,7 @@ export default function MapScreen() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const narrow = width < 700;
-  const { deseo } = useLocalSearchParams<{ deseo?: string }>();
+  const { deseo, viaje } = useLocalSearchParams<{ deseo?: string; viaje?: string }>();
   const [mode, setMode] = useState<'heat' | 'countries'>('heat');
   const [view, setView] = useState<Viewport | null>(null);
   const [fineHeat, setFineHeat] = useState<HeatPoint[] | null>(null);
@@ -49,6 +51,10 @@ export default function MapScreen() {
   const [viewer, setViewer] = useState<{ photos: TripPhoto[]; index: number | null }>({ photos: [], index: null });
   const [selected, setSelected] = useState<string | null>(null);
   const [focus, setFocus] = useState<MapFocus | null>(null);
+  /** Viaje resaltado: solo se ven sus puntos y su recorrido. */
+  const [onlyTrip, setOnlyTrip] = useState<string | null>(null);
+  /** Alto real de la tarjeta de arriba, para encuadrar sin que tape puntos. */
+  const [cardHeight, setCardHeight] = useState(200);
   const heatReq = useRef(0);
   const groupReq = useRef(0);
   const { stats, trips, countries } = data;
@@ -117,6 +123,15 @@ export default function MapScreen() {
     setFocus({ lat: paramWish.lat, lon: paramWish.lon, zoom: 11 });
   }
 
+  // Desde la ficha de un viaje: «verlo en el mapa general».
+  const [seenTrip, setSeenTrip] = useState<string | null>(null);
+  if (viaje && seenTrip !== viaje && trips.some((t) => t.id === viaje)) {
+    setSeenTrip(viaje);
+    setOnlyTrip(viaje);
+    setPanel(null);
+    setMode('heat');
+  }
+
   async function openGroup(group: PhotoGroup) {
     if (panel?.kind === 'newWish') return;
     const req = ++groupReq.current;
@@ -164,7 +179,18 @@ export default function MapScreen() {
   const tripTitle = (p: TripPhoto) => p.label ?? trips.find((t) => t.id === p.tripId)?.title ?? null;
   const zoomed = (view?.zoom ?? 0) >= FINE_ZOOM;
   const heat = zoomed && fineHeat ? fineHeat : period ? (periodHeat ?? []) : data.heat;
-  const shownPhotos = useMemo(() => (mode === 'heat' ? photos.filter((p) => inPeriod(p.t, period)) : []), [mode, photos, period]);
+  const colors = useMemo(() => tripColors(trips), [trips]);
+  const shownPhotos = useMemo(
+    () =>
+      mode === 'heat'
+        ? photos
+            .filter((p) => (onlyTrip ? p.trip === onlyTrip : inPeriod(p.t, period)))
+            .map((p) => (p.trip && colors[p.trip] ? { ...p, color: colors[p.trip] } : p))
+        : [],
+    [mode, photos, period, onlyTrip, colors],
+  );
+  const route = useMemo(() => (onlyTrip ? tripRoute(shownPhotos) : []), [onlyTrip, shownPhotos]);
+  const highlighted = onlyTrip ? trips.find((t) => t.id === onlyTrip) : undefined;
   const openWish = panel?.kind === 'wish' ? wishes.find((w) => w.id === panel.id) : undefined;
   const adding = panel?.kind === 'newWish';
   const bottom = insets.bottom + (Platform.OS === 'web' ? 104 : 96);
@@ -176,10 +202,13 @@ export default function MapScreen() {
         heat={heat}
         visited={countries.map((c) => c.code)}
         mode={mode}
-        topInset={compactTop ? 150 : 200}
-        bottomInset={narrow && panel ? 360 : 0}
+        topInset={insets.top + space.lg + cardHeight}
+        bottomInset={narrow && panel ? 360 : 90}
         focus={focus}
         photos={shownPhotos}
+        route={route}
+        routeColor={onlyTrip ? colors[onlyTrip] : undefined}
+        fitPhotos={onlyTrip != null && !focus}
         selectedPhoto={selected}
         wishes={wishes.map((w) => ({ id: w.id, lat: w.lat, lon: w.lon, title: w.title }))}
         selectedWish={openWish?.id ?? null}
@@ -198,7 +227,7 @@ export default function MapScreen() {
       />
 
       <View style={[styles.overlay, { top: insets.top + space.lg }]} pointerEvents="box-none">
-        <View style={[styles.card, compactTop && styles.cardCompact]}>
+        <View style={[styles.card, compactTop && styles.cardCompact]} onLayout={(e) => setCardHeight(Math.round(e.nativeEvent.layout.height))}>
           <View style={styles.titleRow}>
             <T v="title">Vuestro mapa</T>
             {authMode === 'demo' && (
@@ -209,6 +238,19 @@ export default function MapScreen() {
               </View>
             )}
           </View>
+          {highlighted && (
+            <View style={[styles.only, { borderColor: colors[highlighted.id] ?? color.accent }]}>
+              <View style={[styles.swatch, { backgroundColor: colors[highlighted.id] ?? color.accent }]} />
+              <T v="small" numberOfLines={1} style={{ flex: 1, color: color.ink, fontWeight: '600' }}>
+                Solo «{highlighted.title}»
+              </T>
+              <Pressable accessibilityRole="button" onPress={() => (setOnlyTrip(null), setFocus(null))} hitSlop={10}>
+                <T v="small" style={{ color: color.sea, fontWeight: '700' }}>
+                  Ver todos
+                </T>
+              </Pressable>
+            </View>
+          )}
           {!compactTop && (
             <>
               <View style={styles.stats}>
@@ -220,7 +262,7 @@ export default function MapScreen() {
                 <Segment label="Por fotos" active={mode === 'heat'} onPress={() => setMode('heat')} />
                 <Segment label="Por países" active={mode === 'countries'} onPress={() => setMode('countries')} />
               </View>
-              {mode === 'heat' && <PeriodChips periods={periods} value={periodKey} onChange={choosePeriod} />}
+              {mode === 'heat' && !onlyTrip && <PeriodChips periods={periods} value={periodKey} onChange={choosePeriod} />}
               {mode === 'heat' && photos.length === 0 && (
                 <T v="small">Crea un viaje con unas pocas fotos y aparecerán aquí como puntos.</T>
               )}
@@ -377,6 +419,19 @@ export default function MapScreen() {
         }}
         actions={(p) => [
           ...(p.tripId ? [{ label: 'Ver el viaje', onPress: () => (setViewer({ photos: [], index: null }), router.push({ pathname: '/viaje/[id]', params: { id: p.tripId! } })) }] : []),
+          ...(p.tripId && onlyTrip !== p.tripId
+            ? [
+                {
+                  label: 'Solo este viaje en el mapa',
+                  onPress: () => {
+                    setViewer({ photos: [], index: null });
+                    setPanel(null);
+                    setFocus(null);
+                    setOnlyTrip(p.tripId!);
+                  },
+                },
+              ]
+            : []),
           ...(p.lat != null
             ? [
                 {
@@ -475,6 +530,17 @@ const styles = StyleSheet.create({
   segment: { flexDirection: 'row', backgroundColor: color.paper, borderRadius: radius.pill, padding: 3 },
   segmentItem: { flex: 1, paddingVertical: 9, paddingHorizontal: space.md, borderRadius: radius.pill },
   segmentActive: { backgroundColor: color.ink },
+  only: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    borderWidth: 2,
+    borderRadius: radius.pill,
+    paddingVertical: 6,
+    paddingHorizontal: space.md,
+    backgroundColor: color.surface,
+  },
+  swatch: { width: 12, height: 12, borderRadius: 6 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
   hint: {
     position: 'absolute',

@@ -341,7 +341,7 @@ export function buildMapStyle(index: CountryIndex): StyleSpecification {
       source: 'photos',
       filter: ['!', ['has', 'point_count']],
       paint: {
-        'circle-color': color.accent,
+        'circle-color': ['coalesce', ['get', 'color'], color.accent],
         'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 6, 14, 8],
         'circle-stroke-color': color.surface,
         'circle-stroke-width': 2.5,

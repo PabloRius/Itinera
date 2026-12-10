@@ -417,13 +417,13 @@ export class SupabaseRepo implements LibraryRepo {
     for (let from = 0; ; from += PAGE) {
       const { data, error } = await this.db
         .from('photos')
-        .select('id, lat, lon, taken_at')
+        .select('id, lat, lon, taken_at, trip_id')
         .not('trip_id', 'is', null)
         .not('lat', 'is', null)
         .order('id')
         .range(from, from + PAGE - 1);
       if (error) throw error;
-      for (const r of data ?? []) out.push({ id: String(r.id), lat: r.lat as number, lon: r.lon as number, t: Date.parse(r.taken_at as string) });
+      for (const r of data ?? []) out.push({ id: String(r.id), lat: r.lat as number, lon: r.lon as number, t: Date.parse(r.taken_at as string), trip: String(r.trip_id) });
       if (!data || data.length < PAGE) break;
     }
     return out;
