@@ -45,6 +45,8 @@ type Props = {
   selectedPhoto?: string | null;
   /** Encuadra las fotos cuando cambian (ficha de viaje). */
   fitPhotos?: boolean;
+  /** Recorrido [lon, lat] en orden: se pinta como una línea discontinua. */
+  route?: [number, number][];
   /** Ubicación que se está eligiendo. */
   draft?: { lat: number; lon: number } | null;
   /** Sitios pendientes («queremos ir»): banderitas. */
@@ -97,6 +99,7 @@ export default function TravelMap({
   photos = [],
   selectedPhoto = null,
   fitPhotos = false,
+  route = [],
   draft = null,
   wishes = [],
   selectedWish = null,
@@ -222,6 +225,18 @@ export default function TravelMap({
       features: photos.map((p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { id: p.id } })),
     });
   }, [ready, photos]);
+
+  const routeKey = route.map((c) => c.join(',')).join(';');
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    (map.getSource('route') as GeoJSONSource).setData({
+      type: 'FeatureCollection',
+      features: route.length > 1 ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: route }, properties: {} }] : [],
+    });
+    // El contenido manda, no la identidad del array.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, routeKey]);
 
   useEffect(() => {
     const map = mapRef.current;

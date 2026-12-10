@@ -9,6 +9,7 @@ import { PlaceSearch } from '@/components/place-search';
 import TravelMap, { type MapFocus } from '@/components/travel-map';
 import { countryName, createCountryLookup, loadCountryIndex } from '@/lib/geo/countries';
 import { useLibrary } from '@/lib/library';
+import { tripRoute } from '@/lib/trips/route';
 import { formatDateRange } from '@/lib/trips/build';
 import { dayRange, toDayKey, tripDays } from '@/lib/trips/dates';
 import type { HeatPoint, MapPhoto, TripPhoto } from '@/lib/types';
@@ -62,6 +63,12 @@ export default function TripScreen() {
     [photos, placing],
   );
 
+  // En la ficha de un viaje propio, una línea une las fotos por orden de fecha.
+  const route = useMemo(
+    () => (trip?.manual ? tripRoute(photos.filter((p) => p.lat != null).map((p) => ({ lat: p.lat!, lon: p.lon!, t: p.takenAt }))) : []),
+    [trip?.manual, photos],
+  );
+
   if (!trip) {
     return (
       <View style={[styles.root, { paddingTop: insets.top + 80, paddingHorizontal: space.xl }]}>
@@ -107,6 +114,7 @@ export default function TripScreen() {
       <TravelMap
         heat={trip.manual ? data.heat : heat}
         photos={mapPhotos}
+        route={placing ? [] : route}
         selectedPhoto={openPhoto?.id ?? null}
         draft={draft}
         fitPhotos={trip.manual && !focus}

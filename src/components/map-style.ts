@@ -294,6 +294,19 @@ export function buildMapStyle(index: CountryIndex): StyleSpecification {
       layout: { 'text-field': NAME, 'text-font': FONT_BOLD, 'text-size': 12, 'text-transform': 'uppercase', 'text-letter-spacing': 0.12, 'text-max-width': 7 },
       paint: { 'text-color': color.inkFaint, 'text-halo-color': pal.halo, 'text-halo-width': 1.2 },
     },
+    // ── Recorrido del viaje: une las fotos por orden de fecha ──
+    {
+      id: 'route',
+      type: 'line',
+      source: 'route',
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: {
+        'line-color': color.accent,
+        'line-opacity': 0.55,
+        'line-width': ['interpolate', ['linear'], ['zoom'], 4, 1.5, 12, 3],
+        'line-dasharray': [1.5, 1.5],
+      },
+    },
     // ── Fotos: puntos que se agrupan al alejar ──
     {
       id: 'photo-cluster',
@@ -360,6 +373,7 @@ export function buildMapStyle(index: CountryIndex): StyleSpecification {
         attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · OpenFreeMap',
       },
       heat: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      route: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       photos: {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] },
