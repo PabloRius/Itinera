@@ -169,7 +169,7 @@ Gmail; en web es directo, en Expo Go requiere algo más de configuración de red
 - [ ] Biblioteca compartida: otra persona (p. ej. el padre) ve y edita los mismos viajes
 - [x] Fotos HEIC del iPhone en la web (convertirlas en el navegador antes de subirlas)
 - [x] Web instalable como app (PWA), **como solución temporal** hasta publicar en la App Store
-- [ ] Evitar la pausa de Supabase por inactividad (una visita automática gratuita al día)
+- [x] Evitar la pausa de Supabase por inactividad (una visita automática gratuita al día)
 
 **Ideas sin fecha**
 - Editar viajes: renombrar, unir dos, partir uno, descartar (escapadas de un día, etc.)

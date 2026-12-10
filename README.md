@@ -30,8 +30,8 @@ Para el iPhone: `npm start`, abre la app **Expo Go** y escanea el QR.
 1. Crea un proyecto gratuito en [supabase.com](https://supabase.com) (región UE, p. ej. Frankfurt).
 2. **SQL Editor** → pega y ejecuta, en orden, las migraciones de [`supabase/migrations/`](supabase/migrations/):
    `20261210000000_init.sql`, `20261211000000_trip_photos.sql` (crea también el bucket privado `photos`)
-   `20261212000000_manual_dates.sql` y `20261213000000_wishes_places_thumbs.sql` (sitios pendientes,
-   sitios sin foto, miniaturas y calor por fechas).
+   `20261212000000_manual_dates.sql`, `20261213000000_wishes_places_thumbs.sql` (sitios pendientes,
+   sitios sin foto, miniaturas y calor por fechas) y `20261214000000_ping.sql` (visita diaria).
 3. **Authentication → Sign In / Providers**:
    - Email: activado. **Desactiva «Allow new users to sign up»** (la app es solo por invitación).
    - Ajusta la longitud del OTP a 6 dígitos y la caducidad a 10 minutos.
@@ -98,3 +98,19 @@ Mientras no esté en la App Store, la web se puede instalar como si fuera una ap
 No hay service worker: la app necesita conexión y siempre carga la última versión publicada.
 El manifiesto está en `public/manifest.webmanifest`, los iconos en `public/icons/` y las etiquetas en
 `public/index.html` (Expo lo usa como plantilla de la web).
+
+## Que Supabase no se pause
+
+Los proyectos gratuitos de Supabase se pausan tras 7 días sin uso. El workflow
+`.github/workflows/keep-supabase-awake.yml` llama cada día a `public.ping()` (no lee datos de nadie).
+Para activarlo:
+
+1. Ejecuta la migración `20261214000000_ping.sql` en el SQL Editor.
+2. En GitHub → **Settings → Secrets and variables → Actions → New repository secret**, crea
+   `SUPABASE_URL` (la URL del proyecto) y `SUPABASE_KEY` (la clave **publishable**, la misma de la app;
+   nunca la secreta).
+3. GitHub solo ejecuta las tareas programadas de la rama principal: funciona cuando esto esté en `main`.
+   Puedes probarlo ya desde la pestaña **Actions → Mantener Supabase despierto → Run workflow**.
+
+GitHub desactiva las tareas programadas si el repositorio pasa 60 días sin cambios; si pasa, te avisa
+por correo y basta con reactivarla en la pestaña Actions.
