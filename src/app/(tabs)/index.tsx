@@ -37,7 +37,7 @@ export default function MapScreen() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const narrow = width < 700;
-  const { deseo, viaje } = useLocalSearchParams<{ deseo?: string; viaje?: string }>();
+  const { deseo, viaje, lat, lon } = useLocalSearchParams<{ deseo?: string; viaje?: string; lat?: string; lon?: string }>();
   const [mode, setMode] = useState<'heat' | 'countries'>('heat');
   const [view, setView] = useState<Viewport | null>(null);
   const [fineHeat, setFineHeat] = useState<HeatPoint[] | null>(null);
@@ -130,6 +130,17 @@ export default function MapScreen() {
     setOnlyTrip(viaje);
     setPanel(null);
     setMode('heat');
+  }
+
+  // Desde «Lugares»: ver una zona en el mapa.
+  const [seenSpot, setSeenSpot] = useState<string | null>(null);
+  const spot = lat && lon ? `${lat},${lon}` : null;
+  if (spot && seenSpot !== spot && Number.isFinite(+lat!) && Number.isFinite(+lon!)) {
+    setSeenSpot(spot);
+    setOnlyTrip(null);
+    setPanel(null);
+    setMode('heat');
+    setFocus({ lat: +lat!, lon: +lon!, zoom: 10 });
   }
 
   async function openGroup(group: PhotoGroup) {

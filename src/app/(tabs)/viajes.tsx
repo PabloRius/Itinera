@@ -1,7 +1,8 @@
 import { useRouter } from 'expo-router';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 
+import { PlacesList } from '@/components/places-list';
 import { countryName } from '@/lib/geo/countries';
 import { useLibrary } from '@/lib/library';
 import { formatDateRange } from '@/lib/trips/build';
@@ -15,6 +16,7 @@ export default function TripsScreen() {
   const { data, loading } = useLibrary();
   const router = useRouter();
   const colors = useMemo(() => tripColors(data.trips), [data.trips]);
+  const [view, setView] = useState<'date' | 'places'>('date');
   const byYear = useMemo(() => {
     const groups = new Map<number, Trip[]>();
     for (const t of data.trips) {
@@ -31,7 +33,15 @@ export default function TripsScreen() {
         <T v="hero">Viajes</T>
         <Button label="Nuevo viaje" onPress={() => router.push('/viaje/nuevo')} />
       </View>
-      {data.trips.length === 0 ? (
+      {data.trips.length > 0 && (
+        <View style={styles.segment}>
+          <Segment label="Por fecha" active={view === 'date'} onPress={() => setView('date')} />
+          <Segment label="Por lugares" active={view === 'places'} onPress={() => setView('places')} />
+        </View>
+      )}
+      {view === 'places' ? (
+        <PlacesList colors={colors} />
+      ) : data.trips.length === 0 ? (
         <T v="small">
           {loading
             ? 'Cargando…'
@@ -41,7 +51,7 @@ export default function TripsScreen() {
         <T v="small">{nf.format(data.trips.length)} viajes.</T>
       )}
 
-      {byYear.map(([year, trips]) => (
+      {view === 'date' && byYear.map(([year, trips]) => (
         <View key={year} style={styles.year}>
           <View style={styles.yearHead}>
             <T v="title" style={{ color: color.accent }}>
@@ -55,6 +65,20 @@ export default function TripsScreen() {
         </View>
       ))}
     </Screen>
+  );
+}
+
+function Segment({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      onPress={onPress}
+      style={[styles.segmentItem, active && styles.segmentActive]}>
+      <T v="small" style={[{ fontWeight: '600', textAlign: 'center' }, active && { color: color.surface }]}>
+        {label}
+      </T>
+    </Pressable>
   );
 }
 
@@ -94,6 +118,9 @@ function TripRow({ trip, color: dot }: { trip: Trip; color?: string }) {
 }
 
 const styles = StyleSheet.create({
+  segment: { flexDirection: 'row', backgroundColor: color.surface, borderRadius: radius.pill, padding: 3, borderWidth: 1, borderColor: color.line },
+  segmentItem: { flex: 1, paddingVertical: 10, paddingHorizontal: space.md, borderRadius: radius.pill },
+  segmentActive: { backgroundColor: color.ink },
   dot: { width: 12, height: 12, borderRadius: 6 },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md, flexWrap: 'wrap' },
   cover: { width: 64, height: 64, borderRadius: radius.md },
