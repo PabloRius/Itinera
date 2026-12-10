@@ -289,7 +289,7 @@ export default function MapScreen() {
       {adding && (
         <View style={[styles.hint, { top: insets.top + (compactTop ? 96 : space.lg) }]} pointerEvents="none">
           <T v="small" style={{ color: color.surface, fontWeight: '600' }}>
-            {panel.draft ? 'Puedes tocar otra vez para afinar' : 'Toca en el mapa el sitio al que queréis ir'}
+            {panel.draft ? 'Toca otra vez o arrastra la chincheta para afinar' : 'Toca en el mapa el sitio al que queréis ir'}
           </T>
         </View>
       )}

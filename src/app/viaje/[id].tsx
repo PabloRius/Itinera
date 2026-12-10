@@ -11,6 +11,7 @@ import { countryName, createCountryLookup, loadCountryIndex } from '@/lib/geo/co
 import { useLibrary } from '@/lib/library';
 import { tripColors } from '@/lib/trips/colors';
 import { tripRoute } from '@/lib/trips/route';
+import { previousSpot } from '@/lib/trips/spots';
 import { formatDateRange } from '@/lib/trips/build';
 import { dayRange, toDayKey, tripDays } from '@/lib/trips/dates';
 import type { HeatPoint, MapPhoto, TripPhoto } from '@/lib/types';
@@ -92,6 +93,8 @@ export default function TripScreen() {
       setError(errorText(e));
     }
   };
+
+  const prevSpot = placing ? previousSpot(photos, placing.id) : null;
 
   const savePlace = () =>
     act(async () => {
@@ -223,6 +226,14 @@ export default function TripScreen() {
               <Button label="Guardar este lugar" onPress={savePlace} disabled={!draft} />
               <Button label="Cancelar" kind="quiet" onPress={() => (setPlacing(null), setDraft(null))} />
             </View>
+            {prevSpot && (
+              <Button
+                label="Mismo sitio que la anterior"
+                kind="quiet"
+                onPress={() => (setDraft(prevSpot), setFocus({ ...prevSpot, zoom: 14 }))}
+              />
+            )}
+            <T v="small">Toca el mapa o arrastra la chincheta para afinar.</T>
           </View>
         )}
 

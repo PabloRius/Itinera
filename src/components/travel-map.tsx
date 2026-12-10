@@ -257,7 +257,17 @@ export default function TravelMap({
     const map = mapRef.current;
     if (!ready || !map) return;
     draftMarker.current?.remove();
-    draftMarker.current = draft ? new maplibregl.Marker({ element: draftElement(), anchor: 'bottom' }).setLngLat([draft.lon, draft.lat]).addTo(map) : null;
+    if (!draft) {
+      draftMarker.current = null;
+      return;
+    }
+    // La chincheta se puede arrastrar para afinar el sitio.
+    const m = new maplibregl.Marker({ element: draftElement(), anchor: 'bottom', draggable: true }).setLngLat([draft.lon, draft.lat]).addTo(map);
+    m.on('dragend', () => {
+      const p = m.getLngLat();
+      cb.current.onPress?.({ lat: p.lat, lon: p.lng });
+    });
+    draftMarker.current = m;
   }, [ready, draft]);
 
   useEffect(() => {

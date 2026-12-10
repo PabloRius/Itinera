@@ -13,6 +13,7 @@ import { pickPhotos, takePaperPhoto } from '@/lib/media/pick';
 import { newPlace } from '@/lib/media/pick-common';
 import { formatDateRange } from '@/lib/trips/build';
 import { dayRange, startOfDay, toDayKey } from '@/lib/trips/dates';
+import { previousSpot } from '@/lib/trips/spots';
 import type { MapPhoto, NewPhoto } from '@/lib/types';
 import { errorText } from '@/lib/errors';
 import { Button, isActive, T } from '@/ui/primitives';
@@ -192,6 +193,7 @@ export default function NewTripScreen() {
     : photos.length
       ? formatDateRange(photos[0].takenAt, photos[photos.length - 1].takenAt)
       : null;
+  const prevSpot = placing ? previousSpot(photos.map((p) => ({ ...p, id: p.key })), placing) : null;
   const pictures = photos.filter((p) => p.kind !== 'place');
   const places = photos.length - pictures.length;
   const undated = pictures.filter((p) => !p.dateKnown).length;
@@ -219,7 +221,7 @@ export default function NewTripScreen() {
         <View style={styles.hint} pointerEvents="none">
           <T v="small" style={{ color: color.surface, fontWeight: '600' }}>
             {draft
-              ? 'Puedes tocar otra vez para afinar'
+              ? 'Toca otra vez o arrastra la chincheta para afinar'
               : placingPhoto?.kind === 'place'
                 ? 'Toca en el mapa el sitio'
                 : 'Toca en el mapa dónde se hizo la foto'}
@@ -269,6 +271,16 @@ export default function NewTripScreen() {
               <Button label="Guardar este lugar" onPress={confirmPlace} disabled={!draft} />
               <Button label="Cancelar" kind="quiet" onPress={cancelPlacing} />
             </View>
+            {prevSpot && (
+              <Button
+                label="Mismo sitio que la anterior"
+                kind="quiet"
+                onPress={() => {
+                  pickDraft(prevSpot);
+                  setFocus({ ...prevSpot, zoom: 14 });
+                }}
+              />
+            )}
             {placingPhoto.lat != null && placingPhoto.kind !== 'place' && (
               <Button
                 label="Dejarla sin lugar"

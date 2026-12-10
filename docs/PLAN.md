@@ -165,7 +165,7 @@ Gmail; en web es directo, en Expo Go requiere algo más de configuración de red
 - [x] Recorrido del viaje: línea que une las fotos por orden de fecha en la ficha
 - [x] Colores por viaje: resaltar en el mapa los puntos del viaje elegido
 - [x] Vista «Lugares»: zonas con cuántas veces habéis ido y todas sus fotos
-- [ ] Ubicar más rápido: «mismo sitio que la anterior» y arrastrar un punto para corregirlo
+- [x] Ubicar más rápido: «mismo sitio que la anterior» y arrastrar un punto para corregirlo
 - [ ] Biblioteca compartida: otra persona (p. ej. el padre) ve y edita los mismos viajes
 - [ ] Fotos HEIC del iPhone en la web (convertirlas en el navegador antes de subirlas)
 - [ ] Web instalable como app (PWA), **como solución temporal** hasta publicar en la App Store
