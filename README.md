@@ -31,7 +31,8 @@ Para el iPhone: `npm start`, abre la app **Expo Go** y escanea el QR.
 2. **SQL Editor** → pega y ejecuta, en orden, las migraciones de [`supabase/migrations/`](supabase/migrations/):
    `20261210000000_init.sql`, `20261211000000_trip_photos.sql` (crea también el bucket privado `photos`)
    `20261212000000_manual_dates.sql`, `20261213000000_wishes_places_thumbs.sql` (sitios pendientes,
-   sitios sin foto, miniaturas y calor por fechas) y `20261214000000_ping.sql` (visita diaria).
+   sitios sin foto, miniaturas y calor por fechas), `20261214000000_ping.sql` (visita diaria) y
+   `20261215000000_shared_trips.sql` (viajes compartidos).
 3. **Authentication → Sign In / Providers**:
    - Email: activado. **Desactiva «Allow new users to sign up»** (la app es solo por invitación).
    - Ajusta la longitud del OTP a 6 dígitos y la caducidad a 10 minutos.
@@ -114,3 +115,15 @@ Para activarlo:
 
 GitHub desactiva las tareas programadas si el repositorio pasa 60 días sin cambios; si pasa, te avisa
 por correo y basta con reactivarla en la pestaña Actions.
+
+## Viajes compartidos
+
+Quien crea un viaje a mano puede compartirlo desde su ficha («Compartir este viaje») escribiendo el
+correo de otra persona **que ya tenga cuenta** (se le da de alta como a cualquiera: Authentication →
+Users → Invite user). Esa persona lo ve en su lista y en su mapa, puede cambiar nombre, fechas y lugares
+y añadir o quitar fotos. Solo quien lo creó puede borrarlo o quitar a gente; el invitado puede «dejar de
+ver este viaje».
+
+Por dentro, todo el viaje sigue a nombre de quien lo creó (filas y carpeta de Storage) y la tabla
+`trip_members` da acceso a los invitados; `photos.added_by` guarda quién subió cada foto. Las reglas
+están en la migración y probadas en `supabase/tests/60_shared_trips.sql`.

@@ -2,7 +2,7 @@ import { buildTrips, heatPoints, mergeTrips, summarizeTrip, tripTitle } from '@/
 import { readImageBytes } from '@/lib/media/bytes';
 import type { BBox, MapPhoto, NewPhoto, PhotoMeta, Trip, TripPhoto, Wish } from '@/lib/types';
 
-import type { LibraryRepo, LibrarySnapshot, TripDates, VisitedCountry } from './repo';
+import type { LibraryRepo, LibrarySnapshot, ShareResult, TripDates, TripPerson, VisitedCountry } from './repo';
 
 type StoredPhoto = PhotoMeta & { id: string; tripId: string | null; url: string | null; thumbUrl?: string | null; kind?: 'photo' | 'place'; label?: string | null };
 type ManualTrip = { id: string; title: string; dates: TripDates | null };
@@ -14,6 +14,8 @@ export class MemoryRepo implements LibraryRepo {
   private manual = new Map<string, ManualTrip>();
   private seq = 0;
   private wishList: Wish[] = [];
+  /** Demo: personas con las que se ha compartido cada viaje (no hay otras cuentas de verdad). */
+  private shares = new Map<string, TripPerson[]>();
 
   constructor(seed: PhotoMeta[] = []) {
     for (const p of seed) this.photos.set(p.sourceKey, { ...p, id: String(++this.seq), tripId: null, url: null });
@@ -37,6 +39,8 @@ export class MemoryRepo implements LibraryRepo {
         ...(m.dates ?? {}),
         manual: true,
         manualDates: m.dates != null,
+        ownerId: 'demo',
+        sharing: this.shares.get(m.id)?.length ? 'owner' : null,
         coverUrl: (() => {
           const c = photos.find((p) => p.url);
           return c ? (c.thumbUrl ?? c.url) : null;
@@ -183,10 +187,30 @@ export class MemoryRepo implements LibraryRepo {
 
   async deleteTrip(tripId: string) {
     this.manual.delete(tripId);
+    this.shares.delete(tripId);
     for (const p of [...this.photos.values()]) if (p.tripId === tripId) this.photos.delete(p.sourceKey);
   }
 
+  async tripPeople(tripId: string): Promise<TripPerson[]> {
+    return [{ id: 'demo', email: 'tú (ejemplo)', owner: true, me: true }, ...(this.shares.get(tripId) ?? [])];
+  }
+
+  async shareTrip(tripId: string, email: string): Promise<ShareResult> {
+    const e = email.trim().toLowerCase();
+    if (!this.manual.has(tripId)) return 'not_owner';
+    // En el ejemplo, «nadie@…» simula un correo sin cuenta.
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e) || e.startsWith('nadie@')) return 'not_found';
+    const list = this.shares.get(tripId) ?? [];
+    if (!list.some((p) => p.email === e)) this.shares.set(tripId, [...list, { id: `u-${e}`, email: e, owner: false, me: false }]);
+    return 'ok';
+  }
+
+  async removeFromTrip(tripId: string, userId: string) {
+    this.shares.set(tripId, (this.shares.get(tripId) ?? []).filter((p) => p.id !== userId));
+  }
+
   async clear() {
+    this.shares.clear();
     this.photos.clear();
     this.manual.clear();
     this.wishList = [];

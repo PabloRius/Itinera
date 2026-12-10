@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DateField } from '@/components/date-field';
 import { PhotoViewer } from '@/components/photo-viewer';
 import { PlaceSearch } from '@/components/place-search';
+import { SharePanel } from '@/components/share-panel';
 import TravelMap, { type MapFocus } from '@/components/travel-map';
 import { countryName, createCountryLookup, loadCountryIndex } from '@/lib/geo/countries';
 import { useLibrary } from '@/lib/library';
@@ -278,17 +279,28 @@ export default function TripScreen() {
                 <Button label="Verlo en el mapa general" kind="quiet" onPress={() => router.push({ pathname: '/', params: { viaje: trip.id } })} />
               )}
             </View>
-            <View style={{ marginTop: space.xl }}>
-              <Button
-                label={confirmDelete ? 'Pulsa otra vez para borrar el viaje y sus fotos' : 'Borrar viaje'}
-                kind="danger"
-                onPress={() =>
-                  confirmDelete
-                    ? act(async () => (await repo.deleteTrip(trip.id), await reload(), router.back()))
-                    : setConfirmDelete(true)
-                }
-              />
+            <View style={{ marginTop: space.lg }}>
+              <SharePanel trip={trip} onLeft={() => router.back()} />
             </View>
+            {trip.sharing !== 'guest' && (
+              <View style={{ marginTop: space.xl }}>
+                <Button
+                  label={
+                    confirmDelete
+                      ? trip.sharing === 'owner'
+                        ? 'Pulsa otra vez: se borra también para quien lo comparte'
+                        : 'Pulsa otra vez para borrar el viaje y sus fotos'
+                      : 'Borrar viaje'
+                  }
+                  kind="danger"
+                  onPress={() =>
+                    confirmDelete
+                      ? act(async () => (await repo.deleteTrip(trip.id), await reload(), router.back()))
+                      : setConfirmDelete(true)
+                  }
+                />
+              </View>
+            )}
           </>
         ) : (
           <T v="small" style={{ color: color.inkFaint }}>

@@ -5,7 +5,7 @@ import { readImageBytes } from '@/lib/media/bytes';
 import { buildTrips, dropOverlapping, summarizeTrip, tripTitle } from '@/lib/trips/build';
 import type { BBox, HeatPoint, MapPhoto, NewPhoto, PhotoMeta, Trip, TripPhoto, Wish } from '@/lib/types';
 
-import type { LibraryRepo, LibrarySnapshot, TripDates } from './repo';
+import type { LibraryRepo, LibrarySnapshot, ShareResult, TripDates, TripPerson } from './repo';
 
 const UPLOAD_BATCH = 1000;
 const POINTS_PAGE = 20000;
@@ -25,6 +25,7 @@ type TripRow = {
   countries: string[];
   manual: boolean;
   manual_dates: boolean;
+  user_id: string;
 };
 
 type PhotoRow = {
@@ -72,7 +73,8 @@ export class SupabaseRepo implements LibraryRepo {
   }
 
   async load(): Promise<LibrarySnapshot> {
-    const [profile, trips, heat, countries, stats, covers] = await Promise.all([
+    const uid = await this.userId();
+    const [profile, trips, heat, countries, stats, covers, members] = await Promise.all([
       this.db.from('profiles').select('home_lat, home_lon').maybeSingle(),
       this.db.from('trips').select('*').order('start_at', { ascending: false }),
       this.db.rpc('heat_points'),
@@ -84,8 +86,15 @@ export class SupabaseRepo implements LibraryRepo {
         .not('trip_id', 'is', null)
         .not('storage_path', 'is', null)
         .order('taken_at'),
+      // Viajes compartidos (por mí o conmigo). Si falta la migración, se ignora.
+      this.db.from('trip_members').select('owner_id, trip_id'),
     ]);
     for (const r of [profile, trips, heat, countries, stats, covers]) if (r.error) throw r.error;
+    const sharedByMe = new Set(
+      ((members.error ? [] : members.data) as { owner_id: string; trip_id: string }[])
+        .filter((m) => m.owner_id === uid)
+        .map((m) => m.trip_id),
+    );
 
     // Portada = primera foto guardada de cada viaje manual.
     const coverPath = new Map<string, string>();
@@ -112,6 +121,8 @@ export class SupabaseRepo implements LibraryRepo {
           manual: t.manual,
           manualDates: t.manual_dates,
           coverUrl: signed.get(coverPath.get(t.id) ?? '') ?? null,
+          ownerId: t.user_id,
+          sharing: t.user_id !== uid ? 'guest' : sharedByMe.has(t.id) ? 'owner' : null,
         }),
       ),
       heat: heat.data as HeatPoint[],
@@ -255,11 +266,18 @@ export class SupabaseRepo implements LibraryRepo {
     return id;
   }
 
+  /** Dueño de un viaje (yo, o quien me lo ha compartido). */
+  private async tripOwner(tripId: string): Promise<string> {
+    const { data, error } = await this.db.from('trips').select('user_id').eq('id', tripId).single();
+    if (error) throw error;
+    return data.user_id as string;
+  }
+
   async addTripPhotos(tripId: string, photos: NewPhoto[], onProgress?: (done: number) => void) {
-    const uid = await this.userId();
+    const [uid, owner] = await Promise.all([this.userId(), this.tripOwner(tripId)]);
     let done = 0;
     try {
-      await this.savePhotos(uid, tripId, photos, () => onProgress?.(++done));
+      await this.savePhotos(uid, owner, tripId, photos, () => onProgress?.(++done));
     } finally {
       // Aunque falle a medias, el viaje refleja las fotos que sí se guardaron.
       if (done > 0) await this.refreshTrip(tripId);
@@ -272,14 +290,19 @@ export class SupabaseRepo implements LibraryRepo {
     if (up.error) throw up.error;
   }
 
-  private async savePhotos(uid: string, tripId: string, photos: NewPhoto[], onSaved: () => void) {
+  /**
+   * Guarda fotos en un viaje. Todo va a nombre del dueño del viaje (filas y carpeta), también
+   * si las añade una persona invitada; la base de datos anota en added_by quién las subió.
+   */
+  private async savePhotos(uid: string, owner: string, tripId: string, photos: NewPhoto[], onSaved: () => void) {
+    const guest = uid !== owner;
     for (const p of photos) {
       const uploaded: string[] = [];
       let path: string | null = null;
       let thumb: string | null = null;
       try {
         if (p.image) {
-          const base = `${uid}/${tripId}/${hashKey(`${p.sourceKey}|${Date.now()}|${Math.random()}`)}`;
+          const base = `${owner}/${tripId}/${hashKey(`${p.sourceKey}|${Date.now()}|${Math.random()}`)}`;
           const ext = p.image.mime === 'image/webp' ? 'webp' : 'jpg';
           path = `${base}.${ext}`;
           await this.upload(path, p.image.uri, p.image.mime);
@@ -293,8 +316,10 @@ export class SupabaseRepo implements LibraryRepo {
         const isPlace = p.kind === 'place';
         const { error } = await this.db.from('photos').upsert(
           {
+            user_id: owner,
             source: isPlace ? 'place' : 'file',
-            source_key: p.sourceKey,
+            // Un invitado no debe chocar con las fotos sueltas del dueño (misma foto, mismo hash).
+            source_key: guest ? hashKey(`${p.sourceKey}|${uid}`) : p.sourceKey,
             taken_at: new Date(p.takenAt).toISOString(),
             lat: p.lat,
             lon: p.lon,
@@ -488,6 +513,8 @@ export class SupabaseRepo implements LibraryRepo {
   }
 
   async deleteTrip(tripId: string) {
+    // Solo quien lo creó; el invitado «se sale» con removeFromTrip.
+    if ((await this.tripOwner(tripId)) !== (await this.userId())) throw new Error('Solo quien creó el viaje puede borrarlo.');
     // Las fotos de un viaje manual (y sus copias) se borran con él.
     const { data, error } = await this.db.from('photos').delete().eq('trip_id', tripId).select('*');
     if (error) throw error;
@@ -499,12 +526,37 @@ export class SupabaseRepo implements LibraryRepo {
 
   async clear() {
     const uid = await this.userId();
-    const { data } = await this.db.from('photos').select('*').not('storage_path', 'is', null);
+    // Solo lo mío: los viajes que me han compartido no se tocan (solo dejo de verlos).
+    const { data } = await this.db.from('photos').select('*').eq('user_id', uid).not('storage_path', 'is', null);
     const paths = filesOf(data ?? []);
     for (let i = 0; i < paths.length; i += 100) await this.db.storage.from(BUCKET).remove(paths.slice(i, i + 100));
     for (const table of ['photos', 'trips', 'wishes'] as const) {
       const { error } = await this.db.from(table).delete().eq('user_id', uid);
       if (error) throw error;
     }
+    await this.db.from('trip_members').delete().eq('member_id', uid);
+  }
+
+  // ── Compartir viajes ──
+
+  async tripPeople(tripId: string): Promise<TripPerson[]> {
+    const [uid, owner] = await Promise.all([this.userId(), this.tripOwner(tripId)]);
+    const { data, error } = await this.db.rpc('trip_people', { p_owner: owner, p_trip: tripId });
+    if (error) throw error;
+    return (data as { user_id: string; email: string; is_owner: boolean }[])
+      .map((r) => ({ id: r.user_id, email: r.email, owner: r.is_owner, me: r.user_id === uid }))
+      .sort((a, b) => Number(b.owner) - Number(a.owner) || a.email.localeCompare(b.email));
+  }
+
+  async shareTrip(tripId: string, email: string): Promise<ShareResult> {
+    const { data, error } = await this.db.rpc('share_trip', { p_trip: tripId, p_email: email });
+    if (error) throw error;
+    return data as ShareResult;
+  }
+
+  async removeFromTrip(tripId: string, userId: string) {
+    const owner = await this.tripOwner(tripId);
+    const { error } = await this.db.from('trip_members').delete().eq('owner_id', owner).eq('trip_id', tripId).eq('member_id', userId);
+    if (error) throw error;
   }
 }

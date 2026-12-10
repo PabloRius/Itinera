@@ -100,7 +100,10 @@ function TripRow({ trip, color: dot }: { trip: Trip; color?: string }) {
               {trip.title}
             </T>
           </View>
-          <T v="small">{formatDateRange(trip.startAt, trip.endAt)}</T>
+          <T v="small">
+            {formatDateRange(trip.startAt, trip.endAt)}
+            {trip.sharing === 'guest' ? ' · compartido contigo' : trip.sharing === 'owner' ? ' · compartido' : ''}
+          </T>
           {trip.countries.length > 2 && (
             <T v="small" style={{ color: color.inkFaint }}>
               {trip.countries.map(countryName).join(' · ')}

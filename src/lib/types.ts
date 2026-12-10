@@ -28,6 +28,10 @@ export type Trip = {
   manualDates?: boolean;
   /** Miniatura de portada (URL temporal firmada), solo en viajes manuales. */
   coverUrl?: string | null;
+  /** Usuario que lo creó. */
+  ownerId?: string;
+  /** 'owner': es mío y lo he compartido · 'guest': me lo han compartido · null: solo mío. */
+  sharing?: 'owner' | 'guest' | null;
 };
 
 /** Foto guardada de un viaje manual. */

@@ -166,7 +166,7 @@ Gmail; en web es directo, en Expo Go requiere algo más de configuración de red
 - [x] Colores por viaje: resaltar en el mapa los puntos del viaje elegido
 - [x] Vista «Lugares»: zonas con cuántas veces habéis ido y todas sus fotos
 - [x] Ubicar más rápido: «mismo sitio que la anterior» y arrastrar un punto para corregirlo
-- [ ] Biblioteca compartida: otra persona (p. ej. el padre) ve y edita los mismos viajes
+- [x] Viajes compartidos: cada uno tiene los suyos y puede compartir un viaje para editarlo entre varios
 - [x] Fotos HEIC del iPhone en la web (convertirlas en el navegador antes de subirlas)
 - [x] Web instalable como app (PWA), **como solución temporal** hasta publicar en la App Store
 - [x] Evitar la pausa de Supabase por inactividad (una visita automática gratuita al día)

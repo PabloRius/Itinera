@@ -20,3 +20,5 @@ $P -v ON_ERROR_STOP=1 -f "$HERE/../migrations/20261213000000_wishes_places_thumb
 $P -f "$HERE/40_wishes_places_thumbs.sql"
 $P -v ON_ERROR_STOP=1 -f "$HERE/../migrations/20261214000000_ping.sql"
 $P -f "$HERE/50_ping.sql"
+$P -v ON_ERROR_STOP=1 -f "$HERE/../migrations/20261215000000_shared_trips.sql"
+$P -f "$HERE/60_shared_trips.sql"

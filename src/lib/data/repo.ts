@@ -3,6 +3,10 @@ import type { BBox, HeatPoint, Home, MapPhoto, NewPhoto, PhotoMeta, Trip, TripPh
 /** Fechas de un viaje puestas a mano (de las 00:00 del primer día a las 23:59 del último). */
 export type TripDates = { startAt: number; endAt: number };
 
+export type TripPerson = { id: string; email: string; owner: boolean; me: boolean };
+/** ok · not_found: no hay cuenta con ese correo · self: es tu propio correo · not_owner: no es tu viaje. */
+export type ShareResult = 'ok' | 'not_found' | 'self' | 'not_owner';
+
 export type VisitedCountry = { code: string; photos: number; firstAt: number };
 
 export type LibrarySnapshot = {
@@ -50,6 +54,14 @@ export interface LibraryRepo {
   addWish(w: { title: string; note: string | null; lat: number; lon: number }): Promise<Wish>;
   updateWish(id: string, patch: { title?: string; note?: string | null; lat?: number; lon?: number }): Promise<void>;
   deleteWish(id: string): Promise<void>;
+
+  // ── Compartir viajes (solo los hechos a mano) ──
+  /** Dueño e invitados de un viaje. */
+  tripPeople(tripId: string): Promise<TripPerson[]>;
+  /** Comparte con quien tenga cuenta con ese correo. */
+  shareTrip(tripId: string, email: string): Promise<ShareResult>;
+  /** El dueño quita a alguien, o el invitado se quita a sí mismo (deja de verlo). */
+  removeFromTrip(tripId: string, userId: string): Promise<void>;
 
   /** Borra todos los datos del usuario. */
   clear(): Promise<void>;
