@@ -108,7 +108,7 @@ La lectura de metadatos se hace en el navegador (`exifr`) o en el teléfono
 | Correo de acceso | **Resend** o **Brevo** | Ver abajo. |
 | Mapa | Natural Earth (incluido) + **OpenFreeMap** | Dominio público / gratis sin clave ni límite publicado. Atribución a OpenStreetMap obligatoria (se muestra). |
 | Buscar sitios | **Nominatim** (OSM) | Gratis; máx. 1 petición/s y sin autocompletar (la app solo busca al pulsar). |
-| Rincones sin ver | **Overpass API** | Gratis; uso razonable. Solo se consulta al pulsar el botón. Si se queda corto, hay espejos o se puede montar uno propio. |
+| Rincones sin ver | **Overpass API** | Gratis; uso razonable. Solo se consulta al pulsar el botón. El servidor principal se satura a menudo (502/504): si falla, la app prueba `overpass.private.coffee` y `overpass.kumi.systems`. |
 | Fotos reducidas | Supabase Storage | 1 GB gratis (~6.000 fotos a 150 KB). |
 | Móvil | Expo Go → EAS | Gratis mientras se prueba; para la App Store, cuenta de Apple Developer (99 $/año). |
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildOverpassQuery, parseSpots, rankUnseen, unseenThresholdKm } from '@/lib/geo/explore';
+import { buildOverpassQuery, fetchSpots, OVERPASS_ENDPOINTS, parseSpots, rankUnseen, unseenThresholdKm } from '@/lib/geo/explore';
 
 const box = { west: 0.6, south: 40.55, east: 0.95, north: 40.8 };
 
@@ -38,5 +38,44 @@ describe('explorar zona', () => {
   it('el umbral crece con la zona pero tiene límites', () => {
     expect(unseenThresholdKm({ west: 0.7, south: 40.6, east: 0.71, north: 40.61 })).toBe(0.7);
     expect(unseenThresholdKm({ west: -10, south: 35, east: 5, north: 44 })).toBe(15);
+  });
+});
+
+describe('fetchSpots: servidores de reserva', () => {
+  const ok = (elements: unknown[]) => new Response(JSON.stringify({ elements }), { status: 200 });
+  const node = { type: 'node', id: 1, lat: 40.6, lon: 0.7, tags: { tourism: 'viewpoint', name: 'Mirador' } };
+
+  it('si el principal da 502, prueba el siguiente', async () => {
+    const urls: string[] = [];
+    const fetcher = (async (url: string) => {
+      urls.push(url);
+      return urls.length === 1 ? new Response('', { status: 502 }) : ok([node]);
+    }) as unknown as typeof fetch;
+    const spots = await fetchSpots(box, undefined, fetcher);
+    expect(spots.map((s) => s.name)).toEqual(['Mirador']);
+    expect(urls).toEqual(OVERPASS_ENDPOINTS.slice(0, 2));
+  });
+
+  it('salta errores de red y avisos de tiempo agotado', async () => {
+    let n = 0;
+    const fetcher = (async () => {
+      n++;
+      if (n === 1) throw new TypeError('Failed to fetch');
+      if (n === 2) return new Response(JSON.stringify({ elements: [], remark: 'runtime error: Query timed out' }), { status: 200 });
+      return ok([node]);
+    }) as unknown as typeof fetch;
+    expect(await fetchSpots(box, undefined, fetcher)).toHaveLength(1);
+  });
+
+  it('si todos fallan, da un mensaje claro', async () => {
+    const fetcher = (async () => new Response('', { status: 504 })) as unknown as typeof fetch;
+    await expect(fetchSpots(box, undefined, fetcher)).rejects.toThrow('muy ocupado');
+  });
+
+  it('un error de la consulta (400) no se reintenta', async () => {
+    let n = 0;
+    const fetcher = (async () => (n++, new Response('', { status: 400 }))) as unknown as typeof fetch;
+    await expect(fetchSpots(box, undefined, fetcher)).rejects.toThrow('respondió 400');
+    expect(n).toBe(1);
   });
 });

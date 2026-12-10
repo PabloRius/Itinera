@@ -139,14 +139,44 @@ export function rankUnseen(
     .slice(0, limit);
 }
 
-export async function fetchSpots(box: BBox, userAgent?: string): Promise<Omit<Spot, 'nearestKm' | 'score'>[]> {
-  const res = await fetch('https://overpass-api.de/api/interpreter', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...(userAgent ? { 'User-Agent': userAgent } : {}) },
-    body: `data=${encodeURIComponent(buildOverpassQuery(box))}`,
-  });
-  if (res.status === 429 || res.status === 504) throw new Error('OpenStreetMap está muy ocupado ahora mismo. Prueba en un minuto.');
-  if (!res.ok) throw new Error(`OpenStreetMap respondió ${res.status}`);
-  const data = (await res.json()) as { elements?: OsmElement[] };
-  return parseSpots(data.elements ?? []);
+/**
+ * Servidores públicos de Overpass, en orden. El principal se satura a menudo (502/504);
+ * si falla, se prueba el siguiente. Todos deben estar en la CSP de vercel.json.
+ */
+export const OVERPASS_ENDPOINTS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+];
+
+const BUSY = 'OpenStreetMap está muy ocupado ahora mismo. Prueba en un minuto.';
+
+export async function fetchSpots(
+  box: BBox,
+  userAgent?: string,
+  fetcher: typeof fetch = fetch,
+  timeoutMs = 25000,
+): Promise<Omit<Spot, 'nearestKm' | 'score'>[]> {
+  const body = `data=${encodeURIComponent(buildOverpassQuery(box))}`;
+  const headers = { 'Content-Type': 'application/x-www-form-urlencoded', ...(userAgent ? { 'User-Agent': userAgent } : {}) };
+  for (const url of OVERPASS_ENDPOINTS) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetcher(url, { method: 'POST', headers, body, signal: ctrl.signal });
+      // Saturado o caído: al siguiente servidor.
+      if (res.status === 429 || res.status >= 500) continue;
+      if (!res.ok) throw new Error(`OpenStreetMap respondió ${res.status}`);
+      const data = (await res.json()) as { elements?: OsmElement[]; remark?: string };
+      // Overpass a veces responde 200 con un aviso de tiempo agotado y sin datos.
+      if (!data.elements?.length && data.remark && /timeout|runtime error/i.test(data.remark)) continue;
+      return parseSpots(data.elements ?? []);
+    } catch (e) {
+      if (e instanceof Error && e.message.startsWith('OpenStreetMap')) throw e;
+      // Error de red o tiempo agotado: al siguiente servidor.
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw new Error(BUSY);
 }
