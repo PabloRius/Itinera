@@ -3,9 +3,12 @@ import type { BBox, HeatPoint, Home, MapPhoto, NewPhoto, PhotoMeta, Trip, TripPh
 /** Fechas de un viaje puestas a mano (de las 00:00 del primer día a las 23:59 del último). */
 export type TripDates = { startAt: number; endAt: number };
 
-export type TripPerson = { id: string; email: string; owner: boolean; me: boolean };
-/** ok · not_found: no hay cuenta con ese correo · self: es tu propio correo · not_owner: no es tu viaje. */
-export type ShareResult = 'ok' | 'not_found' | 'self' | 'not_owner';
+/** Dueño, invitados que han aceptado, o invitación pendiente (`pending`, sin id). */
+export type TripPerson = { id: string | null; email: string; owner: boolean; me: boolean; pending: boolean };
+/** ok: invitación creada · already: ya lo ve · self: tu propio correo · invalid: correo mal escrito · not_owner: no es tu viaje. */
+export type ShareResult = 'ok' | 'already' | 'self' | 'invalid' | 'not_owner';
+/** Invitación pendiente a un viaje de otra persona. */
+export type TripInvite = { ownerId: string; tripId: string; title: string; startAt: number; endAt: number; from: string };
 
 export type VisitedCountry = { code: string; photos: number; firstAt: number };
 
@@ -58,10 +61,14 @@ export interface LibraryRepo {
   // ── Compartir viajes (solo los hechos a mano) ──
   /** Dueño e invitados de un viaje. */
   tripPeople(tripId: string): Promise<TripPerson[]>;
-  /** Comparte con quien tenga cuenta con ese correo. */
+  /** Invita por correo: no ve nada hasta que acepte. */
   shareTrip(tripId: string, email: string): Promise<ShareResult>;
-  /** El dueño quita a alguien, o el invitado se quita a sí mismo (deja de verlo). */
-  removeFromTrip(tripId: string, userId: string): Promise<void>;
+  /** El dueño retira una invitación o quita a alguien (haya aceptado o no); el invitado se quita a sí mismo. */
+  removeFromTrip(tripId: string, person: TripPerson): Promise<void>;
+  /** Invitaciones que me han hecho y aún no he contestado. */
+  invites(): Promise<TripInvite[]>;
+  acceptInvite(inv: TripInvite): Promise<void>;
+  declineInvite(inv: TripInvite): Promise<void>;
 
   /** Borra todos los datos del usuario. */
   clear(): Promise<void>;

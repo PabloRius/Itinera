@@ -45,6 +45,7 @@ export default function MapScreen() {
   const [periodHeat, setPeriodHeat] = useState<HeatPoint[] | null>(null);
   const [photos, setPhotos] = useState<MapPhoto[]>([]);
   const [wishes, setWishes] = useState<Wish[]>([]);
+  const [invites, setInvites] = useState(0);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [busy, setBusy] = useState(false);
   const [panelError, setPanelError] = useState<string | null>(null);
@@ -71,6 +72,10 @@ export default function MapScreen() {
     );
     repo.wishes().then(
       (w) => live && setWishes(w),
+      () => undefined,
+    );
+    repo.invites().then(
+      (i) => live && setInvites(i.length),
       () => undefined,
     );
     return () => {
@@ -249,6 +254,13 @@ export default function MapScreen() {
               </View>
             )}
           </View>
+          {invites > 0 && (
+            <Pressable accessibilityRole="link" onPress={() => router.push('/viajes')} style={styles.invite}>
+              <T v="small" style={{ color: color.accent, fontWeight: '700' }}>
+                {invites === 1 ? 'Te han invitado a un viaje' : `Te han invitado a ${invites} viajes`} · Ver ›
+              </T>
+            </Pressable>
+          )}
           {highlighted && (
             <View style={[styles.only, { borderColor: colors[highlighted.id] ?? color.accent }]}>
               <View style={[styles.swatch, { backgroundColor: colors[highlighted.id] ?? color.accent }]} />
@@ -541,6 +553,7 @@ const styles = StyleSheet.create({
   segment: { flexDirection: 'row', backgroundColor: color.paper, borderRadius: radius.pill, padding: 3 },
   segmentItem: { flex: 1, paddingVertical: 9, paddingHorizontal: space.md, borderRadius: radius.pill },
   segmentActive: { backgroundColor: color.ink },
+  invite: { backgroundColor: color.accentSoft, borderRadius: radius.sm, paddingVertical: 6, paddingHorizontal: space.md },
   only: {
     flexDirection: 'row',
     alignItems: 'center',

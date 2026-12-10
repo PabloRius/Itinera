@@ -2,7 +2,7 @@ import { buildTrips, heatPoints, mergeTrips, summarizeTrip, tripTitle } from '@/
 import { readImageBytes } from '@/lib/media/bytes';
 import type { BBox, MapPhoto, NewPhoto, PhotoMeta, Trip, TripPhoto, Wish } from '@/lib/types';
 
-import type { LibraryRepo, LibrarySnapshot, ShareResult, TripDates, TripPerson, VisitedCountry } from './repo';
+import type { LibraryRepo, LibrarySnapshot, ShareResult, TripDates, TripInvite, TripPerson, VisitedCountry } from './repo';
 
 type StoredPhoto = PhotoMeta & { id: string; tripId: string | null; url: string | null; thumbUrl?: string | null; kind?: 'photo' | 'place'; label?: string | null };
 type ManualTrip = { id: string; title: string; dates: TripDates | null };
@@ -192,22 +192,30 @@ export class MemoryRepo implements LibraryRepo {
   }
 
   async tripPeople(tripId: string): Promise<TripPerson[]> {
-    return [{ id: 'demo', email: 'tú (ejemplo)', owner: true, me: true }, ...(this.shares.get(tripId) ?? [])];
+    return [{ id: 'demo', email: 'tú (ejemplo)', owner: true, me: true, pending: false }, ...(this.shares.get(tripId) ?? [])];
   }
 
   async shareTrip(tripId: string, email: string): Promise<ShareResult> {
     const e = email.trim().toLowerCase();
     if (!this.manual.has(tripId)) return 'not_owner';
-    // En el ejemplo, «nadie@…» simula un correo sin cuenta.
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e) || e.startsWith('nadie@')) return 'not_found';
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return 'invalid';
+    // En el ejemplo nadie acepta: las invitaciones se quedan pendientes.
     const list = this.shares.get(tripId) ?? [];
-    if (!list.some((p) => p.email === e)) this.shares.set(tripId, [...list, { id: `u-${e}`, email: e, owner: false, me: false }]);
+    if (!list.some((p) => p.email === e)) this.shares.set(tripId, [...list, { id: null, email: e, owner: false, me: false, pending: true }]);
     return 'ok';
   }
 
-  async removeFromTrip(tripId: string, userId: string) {
-    this.shares.set(tripId, (this.shares.get(tripId) ?? []).filter((p) => p.id !== userId));
+  async removeFromTrip(tripId: string, person: TripPerson) {
+    this.shares.set(tripId, (this.shares.get(tripId) ?? []).filter((p) => p.email !== person.email));
   }
+
+  async invites(): Promise<TripInvite[]> {
+    return [];
+  }
+
+  async acceptInvite() {}
+
+  async declineInvite() {}
 
   async clear() {
     this.shares.clear();

@@ -9,9 +9,9 @@ import { Button, T } from '@/ui/primitives';
 import { color, radius, space } from '@/ui/theme';
 
 const MESSAGES: Record<Exclude<ShareResult, 'ok'>, string> = {
-  not_found:
-    'No hay nadie en Itinera con ese correo. Primero hay que darle de alta (invitación desde Supabase) y luego compartirlo.',
+  already: 'Esa persona ya ve este viaje.',
   self: 'Ese es tu propio correo.',
+  invalid: 'Revisa el correo: parece que falta algo (por ejemplo, la parte de después de la @).',
   not_owner: 'Solo quien creó el viaje puede compartirlo.',
 };
 
@@ -62,13 +62,16 @@ export function SharePanel({ trip, onLeft }: { trip: Trip; onLeft: () => void })
       }
       setEmail('');
       setPeople(await repo.tripPeople(trip.id));
-      setNotice({ text: `Listo: ${e} ya puede ver y editar este viaje.`, bad: false });
+      setNotice({
+        text: `Invitación enviada a ${e.toLowerCase()}. Cuando la acepte desde su Itinera podrá ver y editar el viaje. Si te has equivocado de correo, pulsa «Quitar».`,
+        bad: false,
+      });
       await reload();
     });
 
   const remove = (p: TripPerson) =>
     run(async () => {
-      await repo.removeFromTrip(trip.id, p.id);
+      await repo.removeFromTrip(trip.id, p);
       setSure(null);
       if (p.me) {
         await reload();
@@ -90,7 +93,9 @@ export function SharePanel({ trip, onLeft }: { trip: Trip; onLeft: () => void })
           {owner ? `Lo creó ${owner.email}. ` : ''}Puedes cambiar fechas, nombre y lugares, y añadir o quitar fotos.
         </T>
       ) : (
-        <T v="small">Quien lo reciba podrá verlo, cambiarlo y añadir sus fotos. Tiene que tener ya cuenta en Itinera.</T>
+        <T v="small">
+          La otra persona recibe una invitación en su Itinera. Hasta que la acepte no ve nada, y puedes quitarla cuando quieras.
+        </T>
       )}
 
       {people == null ? (
@@ -100,17 +105,24 @@ export function SharePanel({ trip, onLeft }: { trip: Trip; onLeft: () => void })
           <View style={{ gap: space.xs }}>
             <T v="label">{guest ? 'También lo ven' : 'Lo ven también'}</T>
             {others.map((p) => (
-              <View key={p.id} style={styles.person}>
-                <T v="body" style={{ flex: 1 }} numberOfLines={1}>
-                  {p.email}
-                  {p.owner ? ' (lo creó)' : ''}
-                </T>
+              <View key={p.email} style={styles.person}>
+                <View style={{ flex: 1 }}>
+                  <T v="body" numberOfLines={1}>
+                    {p.email}
+                    {p.owner ? ' (lo creó)' : ''}
+                  </T>
+                  {p.pending && (
+                    <T v="small" style={{ color: color.accent }}>
+                      Invitación sin aceptar
+                    </T>
+                  )}
+                </View>
                 {!guest && (
                   <Button
-                    label={sure === p.id ? '¿Seguro?' : 'Quitar'}
-                    kind={sure === p.id ? 'danger' : 'quiet'}
-                    busy={busy && sure === p.id}
-                    onPress={() => (sure === p.id ? remove(p) : setSure(p.id))}
+                    label={sure === p.email ? '¿Seguro?' : 'Quitar'}
+                    kind={sure === p.email ? 'danger' : 'quiet'}
+                    busy={busy && sure === p.email}
+                    onPress={() => (sure === p.email ? remove(p) : setSure(p.email))}
                   />
                 )}
               </View>

@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 
+import { InvitesBox } from '@/components/invites-box';
 import { PlacesList } from '@/components/places-list';
 import { countryName } from '@/lib/geo/countries';
 import { useLibrary } from '@/lib/library';
@@ -33,6 +34,7 @@ export default function TripsScreen() {
         <T v="hero">Viajes</T>
         <Button label="Nuevo viaje" onPress={() => router.push('/viaje/nuevo')} />
       </View>
+      <InvitesBox />
       {data.trips.length > 0 && (
         <View style={styles.segment}>
           <Segment label="Por fecha" active={view === 'date'} onPress={() => setView('date')} />

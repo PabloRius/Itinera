@@ -32,7 +32,7 @@ Para el iPhone: `npm start`, abre la app **Expo Go** y escanea el QR.
    `20261210000000_init.sql`, `20261211000000_trip_photos.sql` (crea también el bucket privado `photos`)
    `20261212000000_manual_dates.sql`, `20261213000000_wishes_places_thumbs.sql` (sitios pendientes,
    sitios sin foto, miniaturas y calor por fechas), `20261214000000_ping.sql` (visita diaria) y
-   `20261215000000_shared_trips.sql` (viajes compartidos).
+   `20261215000000_shared_trips.sql` y `20261216000000_trip_invites.sql` (viajes compartidos con invitación).
 3. **Authentication → Sign In / Providers**:
    - Email: activado. **Desactiva «Allow new users to sign up»** (la app es solo por invitación).
    - Ajusta la longitud del OTP a 6 dígitos y la caducidad a 10 minutos.
@@ -119,11 +119,18 @@ por correo y basta con reactivarla en la pestaña Actions.
 ## Viajes compartidos
 
 Quien crea un viaje a mano puede compartirlo desde su ficha («Compartir este viaje») escribiendo el
-correo de otra persona **que ya tenga cuenta** (se le da de alta como a cualquiera: Authentication →
-Users → Invite user). Esa persona lo ve en su lista y en su mapa, puede cambiar nombre, fechas y lugares
-y añadir o quitar fotos. Solo quien lo creó puede borrarlo o quitar a gente; el invitado puede «dejar de
-ver este viaje».
+correo de otra persona. Eso crea una **invitación**: la otra persona la ve en su pestaña Viajes (y un aviso
+en el mapa) y la acepta o la rechaza. **Hasta que acepta no ve nada.** Quien creó el viaje puede quitar a
+cualquiera en cualquier momento, haya aceptado o no (por ejemplo, si se equivocó de correo).
 
-Por dentro, todo el viaje sigue a nombre de quien lo creó (filas y carpeta de Storage) y la tabla
-`trip_members` da acceso a los invitados; `photos.added_by` guarda quién subió cada foto. Las reglas
-están en la migración y probadas en `supabase/tests/60_shared_trips.sql`.
+La invitación se guarda por correo aunque esa dirección aún no tenga cuenta: cuando se le dé de alta
+(Authentication → Users → Invite user) y entre, la verá. Itinera no manda correos de invitación: hay que
+avisar a la otra persona.
+
+Quien acepta lo ve en su lista y en su mapa, puede cambiar nombre, fechas y lugares y añadir o quitar
+fotos. Solo quien lo creó puede borrarlo; el invitado puede «dejar de ver este viaje».
+
+Por dentro, todo el viaje sigue a nombre de quien lo creó (filas y carpeta de Storage); `trip_invites`
+guarda las invitaciones pendientes y `trip_members` a quien ya aceptó; `photos.added_by` guarda quién subió
+cada foto. Las reglas están en las migraciones y probadas en `supabase/tests/60_shared_trips.sql` y
+`70_trip_invites.sql`.

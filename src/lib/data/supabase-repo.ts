@@ -5,7 +5,7 @@ import { readImageBytes } from '@/lib/media/bytes';
 import { buildTrips, dropOverlapping, summarizeTrip, tripTitle } from '@/lib/trips/build';
 import type { BBox, HeatPoint, MapPhoto, NewPhoto, PhotoMeta, Trip, TripPhoto, Wish } from '@/lib/types';
 
-import type { LibraryRepo, LibrarySnapshot, ShareResult, TripDates, TripPerson } from './repo';
+import type { LibraryRepo, LibrarySnapshot, ShareResult, TripDates, TripInvite, TripPerson } from './repo';
 
 const UPLOAD_BATCH = 1000;
 const POINTS_PAGE = 20000;
@@ -74,7 +74,7 @@ export class SupabaseRepo implements LibraryRepo {
 
   async load(): Promise<LibrarySnapshot> {
     const uid = await this.userId();
-    const [profile, trips, heat, countries, stats, covers, members] = await Promise.all([
+    const [profile, trips, heat, countries, stats, covers, members, invited] = await Promise.all([
       this.db.from('profiles').select('home_lat, home_lon').maybeSingle(),
       this.db.from('trips').select('*').order('start_at', { ascending: false }),
       this.db.rpc('heat_points'),
@@ -88,10 +88,14 @@ export class SupabaseRepo implements LibraryRepo {
         .order('taken_at'),
       // Viajes compartidos (por mí o conmigo). Si falta la migración, se ignora.
       this.db.from('trip_members').select('owner_id, trip_id'),
+      this.db.from('trip_invites').select('owner_id, trip_id'),
     ]);
     for (const r of [profile, trips, heat, countries, stats, covers]) if (r.error) throw r.error;
     const sharedByMe = new Set(
-      ((members.error ? [] : members.data) as { owner_id: string; trip_id: string }[])
+      [
+        ...((members.error ? [] : members.data) as { owner_id: string; trip_id: string }[]),
+        ...((invited.error ? [] : invited.data) as { owner_id: string; trip_id: string }[]),
+      ]
         .filter((m) => m.owner_id === uid)
         .map((m) => m.trip_id),
     );
@@ -543,9 +547,9 @@ export class SupabaseRepo implements LibraryRepo {
     const [uid, owner] = await Promise.all([this.userId(), this.tripOwner(tripId)]);
     const { data, error } = await this.db.rpc('trip_people', { p_owner: owner, p_trip: tripId });
     if (error) throw error;
-    return (data as { user_id: string; email: string; is_owner: boolean }[])
-      .map((r) => ({ id: r.user_id, email: r.email, owner: r.is_owner, me: r.user_id === uid }))
-      .sort((a, b) => Number(b.owner) - Number(a.owner) || a.email.localeCompare(b.email));
+    return (data as { user_id: string | null; email: string; is_owner: boolean; pending?: boolean }[])
+      .map((r) => ({ id: r.user_id, email: r.email, owner: r.is_owner, me: r.user_id === uid, pending: !!r.pending }))
+      .sort((a, b) => Number(b.owner) - Number(a.owner) || Number(a.pending) - Number(b.pending) || a.email.localeCompare(b.email));
   }
 
   async shareTrip(tripId: string, email: string): Promise<ShareResult> {
@@ -554,9 +558,36 @@ export class SupabaseRepo implements LibraryRepo {
     return data as ShareResult;
   }
 
-  async removeFromTrip(tripId: string, userId: string) {
+  async removeFromTrip(tripId: string, person: TripPerson) {
     const owner = await this.tripOwner(tripId);
-    const { error } = await this.db.from('trip_members').delete().eq('owner_id', owner).eq('trip_id', tripId).eq('member_id', userId);
+    const { error } = person.pending
+      ? await this.db.from('trip_invites').delete().eq('owner_id', owner).eq('trip_id', tripId).eq('email', person.email)
+      : await this.db.from('trip_members').delete().eq('owner_id', owner).eq('trip_id', tripId).eq('member_id', person.id!);
+    if (error) throw error;
+  }
+
+  async invites(): Promise<TripInvite[]> {
+    const { data, error } = await this.db.rpc('my_invites');
+    // Sin la migración de invitaciones todavía no hay ninguna.
+    if (error) return [];
+    return (data as { owner_id: string; trip_id: string; title: string; start_at: string; end_at: string; from_email: string }[]).map((r) => ({
+      ownerId: r.owner_id,
+      tripId: r.trip_id,
+      title: r.title,
+      startAt: Date.parse(r.start_at),
+      endAt: Date.parse(r.end_at),
+      from: r.from_email,
+    }));
+  }
+
+  async acceptInvite(inv: TripInvite) {
+    const { data, error } = await this.db.rpc('accept_invite', { p_owner: inv.ownerId, p_trip: inv.tripId });
+    if (error) throw error;
+    if (!data) throw new Error('Esta invitación ya no existe: puede que la hayan retirado.');
+  }
+
+  async declineInvite(inv: TripInvite) {
+    const { error } = await this.db.rpc('decline_invite', { p_owner: inv.ownerId, p_trip: inv.tripId });
     if (error) throw error;
   }
 }
